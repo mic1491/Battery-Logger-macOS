@@ -69,11 +69,20 @@ enum IPhoneNotifyThreshold: String, CaseIterable, Identifiable {
 }
 
 enum DashboardTab: String, CaseIterable, Identifiable {
-    case overview = "⚡️ 能源概覽"
-    case intelligence = "🧠 智能守護與 AI"
-    case diagnostics = "🔬 深度技術與分析"
+    case overview = "overview"
+    case intelligence = "intelligence"
+    case diagnostics = "diagnostics"
 
     var id: String { rawValue }
+
+    @MainActor
+    var title: String {
+        switch self {
+        case .overview: return tr("TAB_OVERVIEW")
+        case .intelligence: return tr("TAB_INTELLIGENCE")
+        case .diagnostics: return tr("TAB_DIAGNOSTICS")
+        }
+    }
 }
 
 

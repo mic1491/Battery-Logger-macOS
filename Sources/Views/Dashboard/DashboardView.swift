@@ -12,6 +12,7 @@ import EventKit
 
 struct DashboardView: View {
     @EnvironmentObject private var model: BatteryModel
+    @ObservedObject private var langManager = LocalizationManager.shared
     @Environment(\.openWindow) private var openWindow
     @State private var selectedTab: DashboardTab = .overview
     @State private var showingBatteryDetails = false
@@ -27,7 +28,7 @@ struct DashboardView: View {
 
             Picker("分頁選擇", selection: $selectedTab) {
                 ForEach(DashboardTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    Text(tab.title).tag(tab)
                 }
             }
             .pickerStyle(.segmented)
@@ -81,7 +82,7 @@ struct DashboardView: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Mac 電池耗電記錄器").font(.title2.bold())
+                    Text(tr("APP_TITLE")).font(.title2.bold())
                     Text("v2.0.0")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(Color.blue)
@@ -171,13 +172,13 @@ struct DashboardView: View {
         }
 
         HStack(spacing: 12) {
-            metric(model.snapshot.charging == true ? "電池端充電功率" : "即時放電功率",
+            metric(model.snapshot.charging == true ? tr("METRIC_CHARGE_W") : tr("METRIC_DISCHARGE_W"),
                    model.snapshot.charging == true
                     ? (model.snapshot.chargeWatts.map { String(format: "%.2f W", $0) } ?? "充電中，電流暫低")
                     : (model.snapshot.dischargeWatts.map { String(format: "%.2f W", $0) } ?? "目前未放電"),
                    icon: model.snapshot.charging == true ? "bolt.fill" : "arrow.down")
-            metric("記錄狀態", model.recording ? "記錄中 · 每 10 秒" : "未記錄", icon: "waveform.path.ecg")
-            metric("CPU 溫度", model.snapshot.cpuTemperature.map { String(format: "%.1f °C", $0) } ?? "此機型未提供", icon: "thermometer.medium")
+            metric(tr("METRIC_LOG_STATUS"), model.recording ? tr("METRIC_LOGGING") : tr("METRIC_NOT_LOGGING"), icon: "waveform.path.ecg")
+            metric(tr("METRIC_CPU_TEMP"), model.snapshot.cpuTemperature.map { String(format: "%.1f °C", $0) } ?? "此機型未提供", icon: "thermometer.medium")
         }
 
         ChargeLimiterCard(model: model)

@@ -1,0 +1,23 @@
+/* 日本語 Localizable.strings */
+"TAB_OVERVIEW" = "⚡️ エネルギー概要";
+"TAB_INTELLIGENCE" = "🧠 AI・スマート保護";
+"TAB_DIAGNOSTICS" = "🔬 詳細診断";
+"APP_TITLE" = "Mac バッテリーロガー";
+"APP_SUBTITLE" = "v2.0.0 (Build 50) · 開発者: Matt";
+"BTN_PREFERENCES" = "環境設定";
+"BTN_GUIDE" = "ガイド";
+"BTN_REFRESH" = "更新";
+"METRIC_CHARGE_W" = "充電電力";
+"METRIC_DISCHARGE_W" = "放電レート";
+"METRIC_LOG_STATUS" = "記録ステータス";
+"METRIC_LOGGING" = "記録中 · 10秒ごと";
+"METRIC_NOT_LOGGING" = "未記録";
+"METRIC_CPU_TEMP" = "CPU 温度";
+"CHARGE_LIMIT_HARDWARE" = "ハードウェア充電上限";
+"DEEP_CHECK" = "詳細診断";
+"PERIPHERALS_TITLE" = "Bluetooth 周辺機器バッテリー";
+"CALIBRATION_RECOMMENDATION" = "残量計キャリブレーション推奨";
+"CALIBRATION_SUBTITLE" = "バッテリードリフトと急変誤差を解消";
+"BTN_START_CALIBRATION" = "キャリブレーション開始";
+"BTN_WEEKLY_REPORT" = "週間AI健康診断レポート";
+"LANGUAGE_SELECTOR" = "言語設定 (Language)";

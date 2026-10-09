@@ -34,6 +34,9 @@ chmod +x "$APP/Contents/MacOS/BatteryLogger"
 cp "$BUILD_CACHE/smc-battery-tool" "$APP/Contents/Resources/smc-battery-tool"
 chmod +x "$APP/Contents/Resources/smc-battery-tool"
 cp "BatteryLoggerIcon.icns" "$APP/Contents/Resources/applet.icns"
+if [ -d "Resources" ]; then
+  cp -R Resources/* "$APP/Contents/Resources/"
+fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,6 +49,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>CFBundleShortVersionString</key><string>2.0.0</string>
 <key>CFBundleVersion</key><string>50</string>
+<key>CFBundleDevelopmentRegion</key><string>zh-Hant</string>
+<key>CFBundleLocalizations</key>
+<array>
+  <string>zh-Hant</string>
+  <string>en</string>
+  <string>ja</string>
+</array>
 <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Matt. All rights reserved.</string>
 <key>CFBundleIconFile</key><string>applet</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

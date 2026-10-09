@@ -1,0 +1,23 @@
+/* English Localizable.strings */
+"TAB_OVERVIEW" = "⚡️ Overview";
+"TAB_INTELLIGENCE" = "🧠 AI & Smart Defense";
+"TAB_DIAGNOSTICS" = "🔬 Deep Diagnostics";
+"APP_TITLE" = "Mac Battery Logger";
+"APP_SUBTITLE" = "v2.0.0 (Build 50) · Dev: Matt";
+"BTN_PREFERENCES" = "Preferences";
+"BTN_GUIDE" = "Guide";
+"BTN_REFRESH" = "Refresh";
+"METRIC_CHARGE_W" = "Charging Wattage";
+"METRIC_DISCHARGE_W" = "Discharge Rate";
+"METRIC_LOG_STATUS" = "Logging Status";
+"METRIC_LOGGING" = "Logging · Every 10s";
+"METRIC_NOT_LOGGING" = "Idle";
+"METRIC_CPU_TEMP" = "CPU Temp";
+"CHARGE_LIMIT_HARDWARE" = "Hardware Limit";
+"DEEP_CHECK" = "Deep Check";
+"PERIPHERALS_TITLE" = "Bluetooth Peripherals Battery";
+"CALIBRATION_RECOMMENDATION" = "Fuel Gauge Calibration Recommended";
+"CALIBRATION_SUBTITLE" = "Eliminate virtual drift & jump errors";
+"BTN_START_CALIBRATION" = "Start Calibration";
+"BTN_WEEKLY_REPORT" = "Weekly AI Health Report";
+"LANGUAGE_SELECTOR" = "Interface Language";

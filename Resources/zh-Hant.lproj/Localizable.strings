@@ -1,0 +1,23 @@
+/* 繁體中文 Localizable.strings */
+"TAB_OVERVIEW" = "⚡️ 能源概覽";
+"TAB_INTELLIGENCE" = "🧠 智能守護與 AI";
+"TAB_DIAGNOSTICS" = "🔬 深度技術與分析";
+"APP_TITLE" = "Mac 電池耗電記錄器";
+"APP_SUBTITLE" = "v2.0.0 (Build 50) · 開發者：Matt";
+"BTN_PREFERENCES" = "偏好設定";
+"BTN_GUIDE" = "指南";
+"BTN_REFRESH" = "重新整理";
+"METRIC_CHARGE_W" = "電池端充電功率";
+"METRIC_DISCHARGE_W" = "即時放電功率";
+"METRIC_LOG_STATUS" = "記錄狀態";
+"METRIC_LOGGING" = "記錄中 · 每 10 秒";
+"METRIC_NOT_LOGGING" = "未記錄";
+"METRIC_CPU_TEMP" = "CPU 溫度";
+"CHARGE_LIMIT_HARDWARE" = "硬體充電限制";
+"DEEP_CHECK" = "深度體檢";
+"PERIPHERALS_TITLE" = "藍牙周邊配件電量";
+"CALIBRATION_RECOMMENDATION" = "庫侖計精度校準建議";
+"CALIBRATION_SUBTITLE" = "消弭虛電與跳電誤差";
+"BTN_START_CALIBRATION" = "開始校準引導";
+"BTN_WEEKLY_REPORT" = "每週 AI 健檢週報";
+"LANGUAGE_SELECTOR" = "介面語言 (Language)";

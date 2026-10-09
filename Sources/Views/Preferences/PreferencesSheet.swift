@@ -86,6 +86,18 @@ struct PreferencesSheet: View {
                     Button("打開登入項目設定") { model.openLoginItemsSettings() }
                 }
                 Toggle("啟動 App 時自動顯示桌面電池精靈", isOn: $model.autoShowBuddyOnLaunch)
+
+                Divider()
+
+                Picker("介面語言 / Language", selection: Binding(
+                    get: { LocalizationManager.shared.currentLanguage },
+                    set: { LocalizationManager.shared.currentLanguage = $0 }
+                )) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
+                    }
+                }
+                .pickerStyle(.menu)
             }
             .padding(4)
         }
