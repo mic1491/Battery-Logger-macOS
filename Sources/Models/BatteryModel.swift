@@ -126,6 +126,27 @@ final class BatteryModel: ObservableObject {
     @Published var isCalibrating = false
     @Published var calibrationStep: Int = 0
 
+    var daysSinceLastCalibration: Int? {
+        guard let last = lastCalibrationDate else { return nil }
+        return max(0, Int(Date().timeIntervalSince(last) / 86400))
+    }
+
+    var isCalibrationDue: Bool {
+        if let days = daysSinceLastCalibration {
+            return days >= 45
+        } else {
+            return true
+        }
+    }
+
+    var calibrationDueMessage: String {
+        if let days = daysSinceLastCalibration {
+            return "距上次校準已 \(days) 天（建議每 45-60 天校準一次以消除虛電誤差）"
+        } else {
+            return "尚未進行過庫侖計校準（建議每 45-60 天校準一次以重置晶片基準線）"
+        }
+    }
+
     // 🚀 2. Scheduled Departure & Smart Plug Webhook
     @Published var departureScheduleEnabled: Bool {
         didSet { UserDefaults.standard.set(departureScheduleEnabled, forKey: "departureScheduleEnabled") }
@@ -497,6 +518,7 @@ final class BatteryModel: ObservableObject {
                     onTemp: self.notifyOnHighTemp,
                     onLow: self.notifyOnLowBattery
                 )
+                self.checkCalibrationNotification()
                 if changed {
                     WidgetCenter.shared.reloadAllTimelines()
                 }
@@ -725,6 +747,20 @@ final class BatteryModel: ObservableObject {
             UserDefaults.standard.set(lastCalibrationDate?.timeIntervalSince1970, forKey: "lastCalibrationDateTs")
             smartStatusTip = "🎉 庫侖計校準流程已順利完成！晶片基準點已重置。"
             setChargeLimit(userTargetLimit)
+        }
+    }
+
+    func checkCalibrationNotification() {
+        guard isCalibrationDue && !isCalibrating else { return }
+        let lastNotifiedTs = UserDefaults.standard.double(forKey: "lastCalibrationNotifiedTs")
+        let now = Date().timeIntervalSince1970
+        // 至少間隔 14 天再發送一次系統通知，兼顧提醒與免打擾
+        if now - lastNotifiedTs > 14 * 86400 {
+            UserDefaults.standard.set(now, forKey: "lastCalibrationNotifiedTs")
+            Self.postNotification(
+                title: "⚖️ 庫侖計電量計校準建議",
+                body: "\(calibrationDueMessage)。建議抽空開啟 App 進行引導校準以消除虛電誤差。"
+            )
         }
     }
 

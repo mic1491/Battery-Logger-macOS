@@ -166,6 +166,10 @@ struct DashboardView: View {
     private var overviewTab: some View {
         heroBatteryCard
 
+        if model.isCalibrationDue && !model.isCalibrating {
+            calibrationReminderBanner
+        }
+
         HStack(spacing: 12) {
             metric(model.snapshot.charging == true ? "電池端充電功率" : "即時放電功率",
                    model.snapshot.charging == true
@@ -212,6 +216,48 @@ struct DashboardView: View {
         }
 
         PeripheralBatteryCard()
+    }
+
+    @ViewBuilder
+    private var calibrationReminderBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "gauge.with.needle.fill")
+                .font(.title2)
+                .foregroundStyle(Color.orange)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("庫侖計精度校準建議")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.primary)
+                    Text("消弭虛電與跳電誤差")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.orange.opacity(0.12), in: Capsule())
+                }
+                Text(model.calibrationDueMessage)
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+
+            Spacer()
+
+            Button("開始校準引導") {
+                selectedTab = .diagnostics
+                model.startCalibration()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -411,15 +457,18 @@ struct DashboardView: View {
                             Text("校準進行中（步驟 \(model.calibrationStep)/2）")
                                 .font(.caption2.bold())
                                 .foregroundStyle(Color.purple)
-                        } else if let last = model.lastCalibrationDate {
-                            let days = max(0, Int(Date().timeIntervalSince(last) / 86400))
-                            Text("距上次校準已 \(days) 天")
-                                .font(.caption2)
-                                .foregroundStyle(days > 45 ? Color.orange : Color.secondary)
+                        } else if let days = model.daysSinceLastCalibration {
+                            HStack(spacing: 4) {
+                                Text("距上次校準已 \(days) 天")
+                                Text(days >= 45 ? "（建議校準）" : "（精度良好）")
+                                    .fontWeight(.bold)
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(days >= 45 ? Color.orange : Color.green)
                         } else {
-                            Text("建議每 45-60 天校準一次")
-                                .font(.caption2)
-                                .foregroundStyle(Color.secondary)
+                            Text("尚未校準過（建議執行初次基準校準）")
+                                .font(.caption2.bold())
+                                .foregroundStyle(Color.orange)
                         }
                     }
 
