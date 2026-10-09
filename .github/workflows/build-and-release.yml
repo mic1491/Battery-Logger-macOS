@@ -71,6 +71,8 @@ jobs:
           <key>NSHighResolutionCapable</key><true/>
           <key>NSAppleEventsUsageDescription</key><string>電池記錄器需要透過「訊息」發送充電完成的 iMessage 通知至您的 iPhone。</string>
           <key>NSCalendarsUsageDescription</key><string>電池記錄器需要讀取行事曆外出行程，以便在您出門前提前建議充飽電。</string>
+          <key>NSBluetoothAlwaysUsageDescription</key><string>電池記錄器需要讀取已配對的藍牙設備（如 AirPods、巧控滑鼠與鍵盤），以即時監控並顯示其電量狀態。</string>
+          <key>NSBluetoothPeripheralUsageDescription</key><string>電池記錄器需要讀取已配對的藍牙設備（如 AirPods、巧控滑鼠與鍵盤），以即時監控並顯示其電量狀態。</string>
           <key>CFBundleURLTypes</key>
           <array>
             <dict>
