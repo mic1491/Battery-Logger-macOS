@@ -210,6 +210,8 @@ struct DashboardView: View {
                 actionTitle: "深度體檢"
             ) { showingBatteryDetails = true }
         }
+
+        PeripheralBatteryCard()
     }
 
     @ViewBuilder
@@ -312,6 +314,7 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var intelligenceTab: some View {
+        AppleCareRadarCard(model: model)
         SmartIntelligenceCard(model: model)
     }
 
