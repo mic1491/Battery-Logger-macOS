@@ -344,9 +344,9 @@ struct PreferencesSheet: View {
                         get: { GeminiService.shared.selectedModel },
                         set: { GeminiService.shared.selectedModel = $0 }
                     )) {
-                        Text("Gemini 1.5 Flash (極速輕量，推薦)").tag("gemini-1.5-flash")
+                        Text("Gemini 2.0 Flash (最新主流推薦)").tag("gemini-2.0-flash")
                         Text("Gemini 1.5 Pro (深度電化學推理)").tag("gemini-1.5-pro")
-                        Text("Gemini 2.0 Flash (最新預覽)").tag("gemini-2.0-flash")
+                        Text("Gemini 1.5 Flash (經典極速)").tag("gemini-1.5-flash")
                     }
                     .pickerStyle(.menu)
                 }

@@ -28,7 +28,7 @@ struct AdaptiveOptimizerCard: View {
                     }
                     Spacer()
                     Button {
-                        WeeklyBatteryReportService.shared.generateReport(snapshot: model.snapshot)
+                        WeeklyBatteryReportService.shared.generateReport(snapshot: model.snapshot, history: model.healthHistory)
                         showingWeeklyReport = true
                     } label: {
                         HStack(spacing: 4) {

@@ -25,7 +25,7 @@ final class GeminiService: ObservableObject {
     }
 
     var selectedModel: String {
-        get { UserDefaults.standard.string(forKey: "geminiSelectedModel") ?? "gemini-1.5-flash" }
+        get { UserDefaults.standard.string(forKey: "geminiSelectedModel") ?? "gemini-2.0-flash" }
         set { UserDefaults.standard.set(newValue, forKey: "geminiSelectedModel") }
     }
 

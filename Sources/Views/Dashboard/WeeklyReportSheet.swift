@@ -63,9 +63,9 @@ struct WeeklyReportSheet: View {
 
                         // 2. 本週核心指標九宮格
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                            metricBox(title: "本週累計循環", value: String(format: "%.1f 次", report.totalCyclesBurned), subtitle: "平均每日 0.2 次", icon: "arrow.triangle.2.circlepath")
-                            metricBox(title: "平均運作溫度", value: String(format: "%.1f°C", report.averageTemperatureC), subtitle: "最高溫 \(String(format: "%.1f°C", report.maxTemperatureC))", icon: "thermometer.medium")
-                            metricBox(title: "插電辦公比例", value: String(format: "%.0f%%", report.plugInDeskRatioPercent), subtitle: "旁路供電保護中", icon: "desktopcomputer")
+                            metricBox(title: "期間循環增量", value: report.totalCyclesBurned.map { String(format: "%.0f 次", $0) } ?? "資料不足", subtitle: "依 \(report.daysOfData) 天紀錄", icon: "arrow.triangle.2.circlepath")
+                            metricBox(title: "平均溫度", value: report.averageTemperatureC.map { String(format: "%.1f°C", $0) } ?? "—", subtitle: "最高 \(report.maxTemperatureC.map { String(format: "%.1f°C", $0) } ?? "—")", icon: "thermometer.medium")
+                            metricBox(title: "插電時段比例", value: String(format: "%.0f%%", report.plugInDeskRatioPercent), subtitle: "作息學習中", icon: "desktopcomputer")
                         }
 
                         // 3. AppleCare+ 80% 出保雷達進度

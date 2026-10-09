@@ -25,6 +25,7 @@ final class PowerAnomalyDetector: ObservableObject {
     @Published var surgeWattsDelta: Double = 0.0
     @Published var activeCulprits: [CulpritImpact] = []
     @Published var lastDetectionSummary: String = "目前放電平穩，無異常耗電進程"
+    @Published var surgeCount: Int = 0 // 本次執行期間偵測到的突波次數
 
     private let alpha: Double = 0.15 // EWMA 衰減係數
     private let anomalyThresholdRatio: Double = 1.75 // 超出基準線 75% 觸發突波
@@ -49,6 +50,7 @@ final class PowerAnomalyDetector: ObservableObject {
         let ratio = currentW / max(dynamicBaselineWatts, 1.0)
 
         if delta >= minimumSurgeDeltaWatts && ratio >= anomalyThresholdRatio {
+            if !isAnomalySurgeActive { surgeCount += 1 }
             isAnomalySurgeActive = true
             surgeWattsDelta = delta
             analyzeCulprits(deltaWatts: delta, remainingWh: remainingWh ?? 50.0, currentW: currentW)
@@ -92,18 +94,26 @@ final class PowerAnomalyDetector: ObservableObject {
         }
     }
 
-    /// 一鍵終止異常耗電進程
+    /// 確認後以正常方式結束進程（App 可提示存檔），不使用 kill -9
     func terminateCulprit(pid: Int) {
-        let process = Process()
-        process.launchPath = "/bin/kill"
-        process.arguments = ["-9", "\(pid)"]
-        try? process.run()
-        process.waitUntilExit()
+        let name = activeCulprits.first(where: { $0.id == pid })?.name ?? "PID \(pid)"
+        let alert = NSAlert()
+        alert.messageText = "要結束「\(name)」嗎？"
+        alert.informativeText = "將以正常方式要求結束，未存檔的資料可能會遺失。"
+        alert.addButton(withTitle: "結束")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        if let app = NSRunningApplication(processIdentifier: pid_t(pid)) {
+            app.terminate()
+        } else {
+            kill(pid_t(pid), SIGTERM)
+        }
 
         activeCulprits.removeAll { $0.id == pid }
         if activeCulprits.isEmpty {
             isAnomalySurgeActive = false
-            lastDetectionSummary = "已成功終止異常耗電進程，放電回穩中"
+            lastDetectionSummary = "已要求結束異常耗電進程，放電回穩中"
         }
     }
 }

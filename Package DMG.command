@@ -50,7 +50,7 @@ cat > "$STAGING_DIR/安裝說明.txt" << 'EOF'
 2. 開啟 Launchpad 或「應用程式」啟動 Battery Logger。
 
 【若系統提示「已損毀」或「無法打開」】
-由於本專案為開源軟體，未購買 Apple 年費開發者憑證。
+由於本應用為 Matt 個人專用軟體，未購買 Apple 年費開發者憑證。
 請雙擊執行旁邊的「一鍵解除 Gatekeeper 隔離」工具即可一秒解除阻擋！
 EOF
 

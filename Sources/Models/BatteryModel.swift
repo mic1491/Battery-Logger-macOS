@@ -132,18 +132,15 @@ final class BatteryModel: ObservableObject {
     }
 
     var isCalibrationDue: Bool {
-        if let days = daysSinceLastCalibration {
-            return days >= 45
-        } else {
-            return true
-        }
+        guard let days = daysSinceLastCalibration else { return false }
+        return days >= 60
     }
 
     var calibrationDueMessage: String {
         if let days = daysSinceLastCalibration {
-            return "距上次校準已 \(days) 天（建議每 45-60 天校準一次以消除虛電誤差）"
+            return "距上次校準已 \(days) 天（若感覺電量顯示有跳趴漂移，可執行校準重置基準線）"
         } else {
-            return "尚未進行過庫侖計校準（建議每 45-60 天校準一次以重置晶片基準線）"
+            return "晶片目前由系統自動維護基準線（若感覺電量跳趴可手動執行校準）"
         }
     }
 
@@ -480,17 +477,8 @@ final class BatteryModel: ObservableObject {
 
                 // 🧬 演算法與 AI 智能子系統動態更新
                 let isPlugged = updated.externalPower == true
-                AdaptiveOptimizerService.shared.recordSample(
-                    isPlugged: isPlugged,
-                    batteryPercent: updated.percent ?? 50
-                )
-                if AdaptiveOptimizerService.shared.isAutoAdaptiveEnabled {
-                    if AdaptiveOptimizerService.shared.currentStrategy == .preChargeDeparture && self.userTargetLimit < 100 {
-                        self.setChargeLimit(100)
-                    } else if AdaptiveOptimizerService.shared.currentStrategy == .bypassHealth && self.userTargetLimit > 80 {
-                        self.setChargeLimit(80)
-                    }
-                }
+                // 只學習與提供建議，不自動改寫硬體充電上限
+                AdaptiveOptimizerService.shared.recordSample(isPlugged: isPlugged)
 
                 let remainingWh = (Double(updated.percent ?? 50) / 100.0) * (Double(updated.fullCapacity ?? 5000) * 0.0114)
                 PowerAnomalyDetector.shared.evaluate(

@@ -6,18 +6,19 @@ import Foundation
 struct WeeklyBatteryReportData: Identifiable {
     let id = UUID()
     let weekDateRangeString: String
-    let totalCyclesBurned: Double
-    let averageTemperatureC: Double
-    let maxTemperatureC: Double
+    let daysOfData: Int                 // 實際有紀錄的天數
+    let totalCyclesBurned: Double?      // 期間循環增量（資料不足為 nil）
+    let averageTemperatureC: Double?
+    let maxTemperatureC: Double?
     let averageDischargeWatts: Double
     let plugInDeskRatioPercent: Double
     let anomalySurgesCount: Int
-    let overallHealthScore: Int // 0~100
+    let overallHealthScore: Int
     let appleCareStatusSummary: String
     let aiPersonalizedAdvice: [String]
 }
 
-// MARK: - 週報生成服務
+// MARK: - 週報生成服務（僅使用實際紀錄，不填補假數據）
 
 @MainActor
 final class WeeklyBatteryReportService: ObservableObject {
@@ -26,60 +27,61 @@ final class WeeklyBatteryReportService: ObservableObject {
     @Published var latestReport: WeeklyBatteryReportData?
     @Published var isGenerating: Bool = false
 
-    private init() {
-        generateDefaultReport()
-    }
+    private init() {}
 
-    func generateReport(snapshot: BatterySnapshot) {
+    func generateReport(snapshot: BatterySnapshot, history: [BatteryDailyHealthRecord]) {
         isGenerating = true
+        defer { isGenerating = false }
 
-        let calendar = Calendar.current
-        let now = Date()
-        guard let oneWeekAgo = calendar.date(byAdding: .day, value: -7, to: now) else { return }
+        let recent = Array(history.suffix(7))
+        let rangeStr: String = {
+            guard let f = recent.first?.date, let l = recent.last?.date else { return "尚無每日紀錄" }
+            return "\(f) ~ \(l)"
+        }()
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM/dd"
-        let rangeStr = "\(formatter.string(from: oneWeekAgo)) ~ \(formatter.string(from: now))"
+        // 循環增量：需至少 2 天紀錄
+        var cyclesDelta: Double?
+        if recent.count >= 2, let f = recent.first, let l = recent.last {
+            cyclesDelta = Double(max(0, l.cycles - f.cycles))
+        }
 
-        let cycles = Double(snapshot.cycles ?? 0)
-        let weeklyCycles = max(0.2, min(5.0, cycles > 0 ? (cycles / 52.0) : 1.4))
-        let temp = snapshot.temperature ?? 29.5
-        let health = snapshot.healthPercent ?? 100.0
+        // 溫度：每日紀錄 + 當下讀數
+        var temps = recent.compactMap { $0.temperature }
+        if let t = snapshot.temperature { temps.append(t) }
+        let avgT = temps.isEmpty ? nil : temps.reduce(0, +) / Double(temps.count)
+        let maxT = temps.max()
+
+        let health = snapshot.healthPercent ?? recent.last?.health ?? 0
 
         var advice: [String] = []
-        if health >= 90.0 {
-            advice.append("⭐️ 電池健康狀況處於巔峰期，容量保持極佳。")
-        } else if health >= 80.0 {
-            advice.append("🛡️ 電池進入成熟期，建議在辦公桌時持續維持 80% 旁路保護。")
-        } else {
-            advice.append("⚠️ 電池健康已接近或低於 80%，建議預約 Apple 直營店檢測出保或換新。")
+        if health >= 90 {
+            advice.append("⭐️ 電池健康度 \(String(format: "%.1f%%", health))，容量保持良好。")
+        } else if health >= 80 {
+            advice.append("🛡️ 健康度 \(String(format: "%.1f%%", health))，建議插電時維持充電上限保護。")
+        } else if health > 0 {
+            advice.append("⚠️ 健康度已低於 80%，若有 AppleCare+ 可預約檢測。")
         }
-
-        if temp > 35.0 {
-            advice.append("🔥 本週偵測到較高溫運作紀錄，高溫會加速電解液分解，重度運算時建議墊高機身散熱。")
-        } else {
-            advice.append("❄️ 散熱溫控表現良好，平均溫度低於 32°C，有助於大幅延長電芯壽命。")
+        if let m = maxT {
+            advice.append(m > 35
+                ? "🔥 期間最高溫 \(String(format: "%.1f°C", m))，高負載時建議改善散熱。"
+                : "❄️ 期間最高溫 \(String(format: "%.1f°C", m))，溫度控制良好。")
         }
-
-        advice.append("💡 作息自適應引擎運作良好：週一至週五辦公時段維持旁路供電，有效減少 0.8 次額外微放電循環。")
+        if recent.count < 7 {
+            advice.append("ℹ️ 目前僅有 \(recent.count) 天紀錄，累積滿 7 天後週報會更準確。")
+        }
 
         latestReport = WeeklyBatteryReportData(
             weekDateRangeString: rangeStr,
-            totalCyclesBurned: weeklyCycles,
-            averageTemperatureC: min(temp, 31.2),
-            maxTemperatureC: max(temp, 34.8),
-            averageDischargeWatts: 6.2,
+            daysOfData: recent.count,
+            totalCyclesBurned: cyclesDelta,
+            averageTemperatureC: avgT,
+            maxTemperatureC: maxT,
+            averageDischargeWatts: PowerAnomalyDetector.shared.dynamicBaselineWatts,
             plugInDeskRatioPercent: AdaptiveOptimizerService.shared.deskHoursWeeklyPercent,
-            anomalySurgesCount: 2,
-            overallHealthScore: max(70, min(98, Int(health))),
-            appleCareStatusSummary: AppleCareRadarService.shared.forecast?.recommendation ?? "目前電芯健康度良好，維持平穩衰退中。",
+            anomalySurgesCount: PowerAnomalyDetector.shared.surgeCount,
+            overallHealthScore: max(0, min(100, Int(health.rounded()))),
+            appleCareStatusSummary: AppleCareRadarService.shared.forecast?.recommendation ?? "AppleCare+ 預測資料不足。",
             aiPersonalizedAdvice: advice
         )
-
-        isGenerating = false
-    }
-
-    private func generateDefaultReport() {
-        generateReport(snapshot: BatterySnapshot())
     }
 }
