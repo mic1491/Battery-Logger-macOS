@@ -314,6 +314,7 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var intelligenceTab: some View {
+        AdaptiveOptimizerCard(model: model)
         AppleCareRadarCard(model: model)
         SmartIntelligenceCard(model: model)
     }

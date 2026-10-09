@@ -456,6 +456,39 @@ final class BatteryModel: ObservableObject {
                 self.recordDailyHealthSample(snapshot: updated)
                 self.checkEnergyVampires(snapshot: updated)
                 self.triggerVoicePrompts(snapshot: updated)
+
+                // 🧬 演算法與 AI 智能子系統動態更新
+                let isPlugged = updated.externalPower == true
+                AdaptiveOptimizerService.shared.recordSample(
+                    isPlugged: isPlugged,
+                    batteryPercent: updated.percent ?? 50
+                )
+                if AdaptiveOptimizerService.shared.isAutoAdaptiveEnabled {
+                    if AdaptiveOptimizerService.shared.currentStrategy == .preChargeDeparture && self.userTargetLimit < 100 {
+                        self.setChargeLimit(100)
+                    } else if AdaptiveOptimizerService.shared.currentStrategy == .bypassHealth && self.userTargetLimit > 80 {
+                        self.setChargeLimit(80)
+                    }
+                }
+
+                let remainingWh = (Double(updated.percent ?? 50) / 100.0) * (Double(updated.fullCapacity ?? 5000) * 0.0114)
+                PowerAnomalyDetector.shared.evaluate(
+                    dischargeWatts: updated.dischargeWatts,
+                    remainingWh: remainingWh,
+                    batteryPercent: updated.percent
+                )
+                ElectrochemicalModelService.shared.update(
+                    rawSOH: updated.healthPercent,
+                    temperatureC: updated.temperature,
+                    batteryPercent: updated.percent,
+                    isPlugged: isPlugged
+                )
+                ContextualBatteryPredictor.shared.update(
+                    currentWatts: updated.dischargeWatts,
+                    remainingWh: remainingWh,
+                    batteryPercent: updated.percent
+                )
+
                 BatteryNotificationManager.shared.checkAndNotify(
                     snapshot: updated,
                     limit: self.displayChargeLimit,
