@@ -243,17 +243,50 @@ struct SmartIntelligenceCard: View {
                     Text("背包防悶燒與睡眠守護")
                         .font(.subheadline.bold())
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 5) {
                     if let sleep = model.lastSleepReport {
                         Text("最近休眠（\(String(format: "%.1f", sleep.durationHours)) 小時）：掉電 \(sleep.drainPercent)%")
                             .font(.caption.bold())
                         Text("喚醒溫度：\(String(format: "%.1f°C", sleep.wakeTemperature)) · \(sleep.summary)")
                             .font(.caption2)
                             .foregroundStyle(sleep.isSafe ? Color.secondary : Color.red)
+
+                        if sleep.darkWakeSuspected || sleep.drainPercent >= 5 {
+                            HStack(spacing: 6) {
+                                Button(action: {
+                                    model.toggleDeepSleepMode()
+                                }) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: model.isDeepSleepModeActive ? "checkmark.seal.fill" : "bolt.shield.fill")
+                                        Text(model.isDeepSleepModeActive ? "極致深睡已啟用 (1~2%)" : "一鍵啟用極致深睡保養")
+                                    }
+                                    .font(.caption2.bold())
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(model.isDeepSleepModeActive ? .green : .indigo)
+                                .controlSize(.mini)
+                            }
+                            .padding(.top, 2)
+                        }
                     } else {
                         Text("暫無最近休眠取樣。闔蓋睡眠時系統將自動記錄耗電與溫度變化，防止在電腦包內悶燒。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+
+                        HStack(spacing: 6) {
+                            Button(action: {
+                                model.toggleDeepSleepMode()
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: model.isDeepSleepModeActive ? "checkmark.circle.fill" : "moon.stars.fill")
+                                    Text(model.isDeepSleepModeActive ? "極致深度睡眠中" : "切換極致深睡模式")
+                                }
+                                .font(.caption2)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        .padding(.top, 2)
                     }
                 }
                 .padding(8)

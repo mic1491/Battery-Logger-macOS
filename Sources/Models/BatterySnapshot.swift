@@ -47,6 +47,7 @@ struct SleepGuardianReport: Codable, Identifiable, Sendable {
     let wakeTemperature: Double
     let isSafe: Bool
     let summary: String
+    var darkWakeSuspected: Bool = false
 }
 
 /// Native voice prompt and J.A.R.V.I.S. butler speech synthesizer.

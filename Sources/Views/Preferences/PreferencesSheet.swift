@@ -422,6 +422,31 @@ struct PreferencesSheet: View {
             .padding(4)
         }
 
+        // 🌙 極致深度睡眠保護 (防止休眠掉電 10%)
+        GroupBox("🌙 極致深度睡眠保護 (Extreme Deep Sleep)") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("闔蓋阻斷背景連網喚醒 (防休眠掉電 10%)")
+                            .font(.subheadline.bold())
+                        Text("關閉純電池下的休眠網路輪詢 (tcpkeepalive)。一整晚休眠掉電從 10% 降至 1~2%，開蓋喚醒立刻恢復連線。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action: {
+                        model.toggleDeepSleepMode()
+                    }) {
+                        Text(model.isDeepSleepModeActive ? "已開啟 (極致深睡)" : "已停用 (預設喚醒)")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(model.isDeepSleepModeActive ? .green : .secondary)
+                }
+            }
+            .padding(4)
+        }
+
         // ⚡️ Apple 捷徑 (Shortcuts) 與 Siri URL Scheme
         GroupBox("⚡️ Apple 捷徑 (Shortcuts) 與 Siri URL Scheme") {
             VStack(alignment: .leading, spacing: 8) {

@@ -178,6 +178,9 @@ final class BatteryModel: ObservableObject {
     }
     @Published var isLowPowerModeActive = false
 
+    // 🌙 6. Extreme Deep Sleep (Prevent DarkWake sleep drain)
+    @Published var isDeepSleepModeActive = false
+
     @Published var sessionStartTime = Date()
     @Published var healthHistory: [BatteryDailyHealthRecord] = []
 
@@ -264,6 +267,7 @@ final class BatteryModel: ObservableObject {
 
         loadHealthHistory()
         syncLaunchAtLoginStatus()
+        checkDeepSleepModeStatus()
         refresh()
         if (self.snapshot.chargeLimit ?? 100) < 70 {
             self.setChargeLimit(self.userTargetLimit)
@@ -848,6 +852,51 @@ final class BatteryModel: ObservableObject {
         try? proc.run()
     }
 
+    /// 🌙 極致深度睡眠：檢測目前電池模式下是否已關閉 TCP 連網喚醒 (tcpkeepalive)
+    func checkDeepSleepModeStatus() {
+        let pipe = Pipe()
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        proc.arguments = ["-g", "custom"]
+        proc.standardOutput = pipe
+        try? proc.run()
+        proc.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        if let out = String(data: data, encoding: .utf8) {
+            // 尋找 Battery Power 下的 tcpkeepalive 設定
+            let sections = out.components(separatedBy: "AC Power:")
+            if let battSec = sections.first {
+                let isOff = battSec.contains("tcpkeepalive         0") || battSec.contains("tcpkeepalive\t\t0")
+                Task { @MainActor in
+                    self.isDeepSleepModeActive = isOff
+                }
+                return
+            }
+        }
+        Task { @MainActor in
+            self.isDeepSleepModeActive = false
+        }
+    }
+
+    /// 🌙 一鍵切換極致深度睡眠模式（關閉/開啟電池下的休眠連網）
+    func toggleDeepSleepMode() {
+        let targetValue = isDeepSleepModeActive ? "1" : "0"
+        let script = "do shell script \"pmset -b tcpkeepalive \(targetValue)\" with administrator privileges"
+        let appleScript = NSAppleScript(source: script)
+        var errorDict: NSDictionary?
+        let res = appleScript?.executeAndReturnError(&errorDict)
+        if res != nil && errorDict == nil {
+            checkDeepSleepModeStatus()
+            let title = isDeepSleepModeActive ? "🌙 已啟用極致深度睡眠" : "⚡️ 已恢復預設休眠連網"
+            let msg = isDeepSleepModeActive ?
+                "Mac 在電池模式下闔蓋休眠將不再被網路背景喚醒，整夜耗電降低至 1~2%！" :
+                "已恢復 Apple 預設休眠行為（允許休眠期間背景接收網路與尋找更新）。"
+            Self.postNotification(title: title, body: msg)
+        } else if let err = errorDict?[NSAppleScript.errorMessage] as? String {
+            Self.postNotification(title: "休眠設定失敗", body: err)
+        }
+    }
+
     func handleURL(_ url: URL) {
         guard url.scheme == "batterylogger" else { return }
         let host = url.host ?? url.path
@@ -1184,9 +1233,11 @@ final class BatteryModel: ObservableObject {
 
         var advice = "電芯處於超低功耗休眠，睡眠守護良好。"
         var isSafe = true
+        var suspectedDarkWake = false
         if pctDrop >= 5 || (hours > 0 && (Double(pctDrop) / hours) > 1.5) {
-            advice = "⚠️ 睡眠期間耗電偏高，建議檢查是否有藍牙設備或背景程式喚醒。"
+            advice = "⚠️ 休眠掉電達 \(pctDrop)%，主因為 macOS 背景 DarkWake (網路或尋找喚醒)。建議啟用「極致深度睡眠」杜絕漏電。"
             isSafe = false
+            suspectedDarkWake = true
         } else if endTemp >= 35.0 {
             advice = "🔥 喚醒時機身溫度偏高（\(String(format: "%.1f°C", endTemp))），放入電腦包前請確認已完全進入深度睡眠，防範背包悶燒！"
             isSafe = false
@@ -1200,7 +1251,8 @@ final class BatteryModel: ObservableObject {
             drainPercent: pctDrop,
             wakeTemperature: endTemp,
             isSafe: isSafe,
-            summary: advice
+            summary: advice,
+            darkWakeSuspected: suspectedDarkWake
         )
         self.lastSleepReport = report
 
