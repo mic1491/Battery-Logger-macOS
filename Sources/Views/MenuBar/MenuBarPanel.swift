@@ -40,7 +40,7 @@ struct MenuBarPanel: View {
                         .foregroundStyle(Color.accentColor)
                     Text("Battery Logger")
                         .font(.system(size: 13, weight: .bold))
-                    Text("v2.0.0")
+                    Text("v2.0.1")
                         .font(.system(size: 9.5, weight: .bold, design: .rounded))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)

@@ -153,7 +153,7 @@ struct PreferencesSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("目前版本：v2.0.0 (Build 50) · \(model.isAppleSilicon ? "Apple Silicon (ARM64)" : "Intel (x86_64)")")
+                        Text("目前版本：v2.0.1 (Build 51) · \(model.isAppleSilicon ? "Apple Silicon (ARM64)" : "Intel (x86_64)")")
                             .font(.subheadline.bold())
                         if let msg = UpdateChecker.shared.statusMessage {
                             Text(msg)

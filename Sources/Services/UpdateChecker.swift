@@ -35,7 +35,7 @@ final class UpdateChecker: ObservableObject {
     @Published var isChecking: Bool = false
     @Published var statusMessage: String? = nil
 
-    let currentVersion = "v2.0.0"
+    let currentVersion = "v2.0.1"
 
     func checkForUpdates(silent: Bool = true) {
         guard !isChecking else { return }

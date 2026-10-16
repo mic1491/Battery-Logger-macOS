@@ -388,7 +388,7 @@ final class BatteryModel: ObservableObject {
         ================================================================================
         Mac 電池健康度與硬體深度診斷報告 (Battery Diagnostic Report)
         產生時間：\(dateStr)
-        開發者：Matt · Battery Logger v2.0.0
+        開發者：Matt · Battery Logger v2.0.1
         ================================================================================
 
         【一、 系統與硬體資訊】

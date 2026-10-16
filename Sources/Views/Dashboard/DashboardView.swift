@@ -83,7 +83,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(tr("APP_TITLE")).font(.title2.bold())
-                    Text("v2.0.0")
+                    Text("v2.0.1")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(Color.blue)
                         .padding(.horizontal, 6)
@@ -188,7 +188,7 @@ struct DashboardView: View {
             InfoCard(title: "系統硬體規格", icon: "desktopcomputer", rows: [
                 ("型號", model.snapshot.model), ("處理器", model.snapshot.processor),
                 ("記憶體", model.snapshot.memory), ("macOS", "\(model.snapshot.macOS) (\(model.snapshot.build))"),
-                ("App 版本", "v2.0.0 (Build 50) · 開發者：Matt"),
+                ("App 版本", "v2.0.1 (Build 51) · 開發者：Matt"),
                 ("本次開機", model.snapshot.uptime)
             ])
             InfoCard(
