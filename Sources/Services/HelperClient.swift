@@ -104,6 +104,12 @@ public final class HelperClient: ObservableObject {
 
     @discardableResult
     public func unregisterDaemon() -> (success: Bool, error: String?) {
+        if let conn = xpcConnection,
+           let proxy = conn.remoteObjectProxy as? BatteryHelperProtocol {
+            proxy.setAdapterDisabled(false) { _, _ in }
+            proxy.setChargingInhibited(false) { _, _ in }
+            proxy.setChargeLimit(100) { _, _ in }
+        }
         invalidateConnection()
         hasRegisteredInSession = false
         do {

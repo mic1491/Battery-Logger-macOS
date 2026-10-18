@@ -88,10 +88,11 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 
 /// Categories for the Preferences Window
 enum PreferencesTab: String, CaseIterable, Identifiable {
-    case general = "一般與外觀"
-    case notifications = "通知與 iMessage"
-    case intelligence = "智能與 AI"
+    case general = "一般與保養"
+    case notifications = "通知提醒"
+    case intelligence = "智能守護"
     case diagnostics = "診斷與科普"
+    case labs = "實驗室"
 
     var id: String { rawValue }
 
@@ -99,8 +100,9 @@ enum PreferencesTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape.2"
         case .notifications: return "bell.badge"
-        case .intelligence: return "brain.head.profile"
+        case .intelligence: return "shield.checkered"
         case .diagnostics: return "book.pages"
+        case .labs: return "flask.fill"
         }
     }
 }

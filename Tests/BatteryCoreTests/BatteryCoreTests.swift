@@ -117,4 +117,135 @@ struct BatteryCoreTests {
         #expect(!details.memory.isEmpty)
         #expect(!details.macOS.isEmpty)
     }
+
+    final class LimitRecorder: @unchecked Sendable {
+        var limit: Int?
+    }
+
+    @Test("Intel BCLM Controller Clamping and Delegation")
+    func testIntelBCLMController() async {
+        let recorder = LimitRecorder()
+        let controller = IntelBCLMController(
+            setLimitHandler: { limit in
+                recorder.limit = limit
+                return (true, nil)
+            },
+            setDischargeHandler: { _ in (true, nil) }
+        )
+        #expect(controller.architectureName.contains("Intel"))
+        let r1 = await controller.setChargeLimit(85)
+        #expect(r1.success)
+        #expect(recorder.limit == 85)
+
+        _ = await controller.setChargeLimit(120)
+        #expect(recorder.limit == 100)
+
+        _ = await controller.setChargeLimit(30)
+        #expect(recorder.limit == 50)
+    }
+
+    @Test("Apple Silicon Closed Loop Controller Hysteresis")
+    func testAppleSiliconControllerHysteresis() {
+        let controller = AppleSiliconController(
+            hysteresisPercent: 3,
+            setLimitHandler: { _ in (true, nil) },
+            setInhibitHandler: { _ in (true, nil) },
+            setDischargeHandler: { _ in (true, nil) }
+        )
+        #expect(controller.architectureName.contains("Apple Silicon"))
+
+        // 1. Above or at limit -> Inhibit
+        #expect(controller.evaluateClosedLoop(currentPercent: 85, targetLimit: 85, currentlyInhibited: false))
+        #expect(controller.evaluateClosedLoop(currentPercent: 86, targetLimit: 85, currentlyInhibited: false))
+
+        // 2. Below limit - hysteresis (85 - 3 = 82) -> Release inhibit
+        #expect(!controller.evaluateClosedLoop(currentPercent: 82, targetLimit: 85, currentlyInhibited: true))
+        #expect(!controller.evaluateClosedLoop(currentPercent: 80, targetLimit: 85, currentlyInhibited: true))
+
+        // 3. In the deadband (83%, 84%) -> Keep previous state
+        #expect(controller.evaluateClosedLoop(currentPercent: 84, targetLimit: 85, currentlyInhibited: true))
+        #expect(!controller.evaluateClosedLoop(currentPercent: 84, targetLimit: 85, currentlyInhibited: false))
+        #expect(controller.evaluateClosedLoop(currentPercent: 83, targetLimit: 85, currentlyInhibited: true))
+        #expect(!controller.evaluateClosedLoop(currentPercent: 83, targetLimit: 85, currentlyInhibited: false))
+
+        // 4. Target 100% -> Never inhibit
+        #expect(!controller.evaluateClosedLoop(currentPercent: 100, targetLimit: 100, currentlyInhibited: true))
+    }
+
+    @Test("Sleep Guardian Report Generation and Advice")
+    func testSleepGuardianReportGeneration() {
+        let wake = Date()
+        let start = wake.addingTimeInterval(-7200) // 2 hours
+        let report = SleepGuardian.buildReport(
+            wakeTime: wake,
+            sleepStartTime: start,
+            startPercent: 85,
+            endPercent: 84,
+            wakeTemperature: 28.5,
+            logAnalysis: nil
+        )
+        #expect(report.durationHours == 2.0)
+        #expect(report.drainPercent == 1)
+        #expect(report.isSafe)
+
+        // Excessive temperature test
+        let hotReport = SleepGuardian.buildReport(
+            wakeTime: wake,
+            sleepStartTime: start,
+            startPercent: 85,
+            endPercent: 83,
+            wakeTemperature: 36.5,
+            logAnalysis: nil
+        )
+        #expect(!hotReport.isSafe)
+        #expect(hotReport.summary.contains("高"))
+    }
+
+    @Test("Battery Snapshot Computed Properties")
+    func testBatterySnapshotComputedProperties() {
+        var snap = BatterySnapshot()
+        snap.percent = 80
+        snap.charging = true
+        snap.externalPower = true
+        snap.voltage = 11400
+        snap.current = 2500
+        snap.fullCapacity = 5000
+        snap.capacity = 4000
+        snap.designCapacity = 5086
+        snap.cycles = 120
+        snap.cellVoltages = [3950, 3955, 3952]
+
+        #expect(snap.cellImbalanceMv == 5)
+        #expect(snap.cellSwellRisk?.level == .minimal)
+        #expect(snap.healthPercent != nil)
+        #expect(snap.estimatedRemainingYears != nil)
+    }
+
+    @Test("Session Comparator Comparison Logic")
+    func testSessionComparatorComparisonLogic() {
+        let d1 = Date()
+        let d2 = d1.addingTimeInterval(3600)
+        let sumA = LogSummary(
+            path: "/tmp/a.csv", model: "MacBookPro16,2", macOS: "15.8.1",
+            start: d1, end: d2, startPercent: 90, endPercent: 80,
+            startCapacity: 4500, endCapacity: 4000, awakeWh: 12.5, sleepSeconds: 0
+        )
+        let sumB = LogSummary(
+            path: "/tmp/b.csv", model: "MacBookPro16,2", macOS: "15.8.1",
+            start: d1, end: d2, startPercent: 90, endPercent: 85,
+            startCapacity: 4500, endCapacity: 4250, awakeWh: 6.2, sleepSeconds: 0
+        )
+        let text = SessionComparator.comparisonText(sumA, sumB)
+        #expect(text.contains("MacBookPro16,2"))
+        #expect(text.contains("電量下降"))
+    }
+
+    @Test("CSVSessionLogger Header and Column Integrity")
+    func testCSVSessionLoggerHeaderIntegrity() {
+        let header = CSVSessionLogger.csvHeader
+        #expect(header.contains("timestamp"))
+        #expect(header.contains("battery_percent"))
+        #expect(header.contains("full_capacity_mAh"))
+        #expect(header.contains("battery_power_W"))
+    }
 }

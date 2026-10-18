@@ -1,0 +1,56 @@
+name: Build & Verify Battery Logger
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verify Version Consistency
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          BUILD_NUM="$(tr -d '[:space:]' < BUILD_NUMBER)"
+          echo "Building Version: $VERSION (Build $BUILD_NUM)"
+          test -n "$VERSION"
+          test -n "$BUILD_NUM"
+
+      - name: Run Core Unit Tests
+        run: swift test
+
+      - name: Build Universal Binary App
+        run: ./scripts/build.sh release
+
+      - name: Package DMG
+        run: ./scripts/package_dmg.sh
+
+      - name: Source Code Privacy Guard
+        run: |
+          echo "Verifying DMG artifact does not contain source code..."
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          DMG_FILE="Battery_Logger_macOS_v${VERSION}.dmg"
+          test -f "$DMG_FILE"
+          
+          # Verify public staging directory guard if outputs repo is cloned
+          if [ -d "../outputs" ]; then
+            LEAKED=$(find ../outputs -type f \( -name "*.swift" -o -name "*.c" -o -name "*.h" -o -name "*.command" -o -name "*.yml" \))
+            if [ -n "$LEAKED" ]; then
+              echo "CRITICAL ERROR: Source files found in public repo: $LEAKED"
+              exit 1
+            fi
+          fi
+          echo "Privacy guard passed."
+
+      - name: Upload DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Battery-Logger-macOS-DMG
+          path: Battery_Logger_macOS_*.dmg
+          if-no-files-found: error

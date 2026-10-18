@@ -142,6 +142,29 @@ extension BatteryModel {
         UserDefaults.standard.removeObject(forKey: "last_sleep_timestamp")
     }
 
+    func analyzeRecentSleepLogManually() {
+        let endTemp = snapshot.temperature ?? 25.0
+        let currentPct = snapshot.percent ?? 80
+        Task.detached(priority: .userInitiated) {
+            guard let logAnalysis = PMSetLogParser.parseRecentSystemLog() else { return }
+            let start = logAnalysis.sleepStart ?? Date().addingTimeInterval(-3600)
+            let end = logAnalysis.wakeEnd ?? Date()
+            let sPct = logAnalysis.startChargePercent ?? currentPct
+            let ePct = logAnalysis.endChargePercent ?? currentPct
+            let report = SleepGuardian.buildReport(
+                wakeTime: end,
+                sleepStartTime: start,
+                startPercent: sPct,
+                endPercent: ePct,
+                wakeTemperature: endTemp,
+                logAnalysis: logAnalysis
+            )
+            await MainActor.run {
+                self.lastSleepReport = report
+            }
+        }
+    }
+
     func checkCalendarOutings() {
         guard calendarOutingPredictionEnabled else {
             self.calendarOutingAlert = nil

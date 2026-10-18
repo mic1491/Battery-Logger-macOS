@@ -63,6 +63,24 @@ rm -f "$DMG_NAME"
 hdiutil create -volname "Battery Logger v${VERSION}" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_NAME"
 rm -rf "$STAGING_DIR"
 
+# 6. 選用：Developer ID 簽章與公證 (Notarization)
+if [[ -n "${DEVELOPER_ID_APP:-}" ]]; then
+    echo "使用 Developer ID 簽章 DMG 映像檔：$DEVELOPER_ID_APP..."
+    codesign --force --sign "$DEVELOPER_ID_APP" --timestamp "$DMG_NAME"
+
+    if [[ -n "${KEYCHAIN_PROFILE:-}" ]]; then
+        echo "正在透過 keychain-profile ($KEYCHAIN_PROFILE) 提交 Apple 公證..."
+        xcrun notarytool submit "$DMG_NAME" --keychain-profile "$KEYCHAIN_PROFILE" --wait
+        xcrun stapler staple "$DMG_NAME"
+        echo "✅ 公證與釘選票證完成。"
+    elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+        echo "正在提交 Apple 公證 ($APPLE_ID)..."
+        xcrun notarytool submit "$DMG_NAME" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+        xcrun stapler staple "$DMG_NAME"
+        echo "✅ 公證與釘選票證完成。"
+    fi
+fi
+
 if [ -d "/Users/matt/Desktop" ]; then
     cp -f "$DMG_NAME" "/Users/matt/Desktop/$DMG_NAME"
     echo "已同步複製至桌面：/Users/matt/Desktop/$DMG_NAME"

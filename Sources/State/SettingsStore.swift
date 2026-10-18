@@ -88,7 +88,7 @@ public enum SettingsStore {
     }
 
     public static var voicePromptEnabled: Bool {
-        get { defaults.object(forKey: "voicePromptEnabled") as? Bool ?? true }
+        get { defaults.object(forKey: "voicePromptEnabled") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "voicePromptEnabled") }
     }
 
@@ -98,8 +98,16 @@ public enum SettingsStore {
     }
 
     public static var calendarOutingPredictionEnabled: Bool {
-        get { defaults.object(forKey: "calendarOutingPredictionEnabled") as? Bool ?? true }
+        get { defaults.object(forKey: "calendarOutingPredictionEnabled") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "calendarOutingPredictionEnabled") }
+    }
+
+    public static var thermalProtectThresholdC: Double {
+        get {
+            let v = defaults.double(forKey: "thermalProtectThresholdC")
+            return (v >= 33.0 && v <= 42.0) ? v : 35.0
+        }
+        set { defaults.set(min(42.0, max(33.0, newValue)), forKey: "thermalProtectThresholdC") }
     }
 
     public static var sailingModeEnabled: Bool {

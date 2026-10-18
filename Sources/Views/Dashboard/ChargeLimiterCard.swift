@@ -40,17 +40,31 @@ struct ChargeLimiterCard: View {
                 }
 
                 if model.isAppleSilicon {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
                         Image(systemName: "apple.logo")
                             .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                        Text("此 Mac 為 Apple Silicon 架構。硬體 SMC BCLM 限充為 Intel 專屬；在 Apple Silicon 上建議搭配 macOS「最佳化電池充電」進行日常保養。")
+                            .foregroundStyle(Color.orange)
+                        Text("Beta")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.2), in: Capsule())
+                            .foregroundStyle(Color.orange)
+                        Text("Apple Silicon 閉迴路 SMC 限充 (CH0B/CHTE · 3% 遲滯防震盪)：啟用自訂上限時，建議至系統設定關閉「最佳化電池充電」以免系統覆寫。")
                             .font(.caption2)
                             .foregroundStyle(Color.secondary)
+                        Spacer()
+                        Button("電池設定") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.battery") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
                     .padding(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 }
 
                 HStack(spacing: 12) {

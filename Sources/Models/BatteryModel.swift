@@ -96,6 +96,7 @@ final class BatteryModel: ObservableObject {
     @Published var smartPlugTurnOnUrl: String { didSet { SettingsStore.smartPlugTurnOnUrl = smartPlugTurnOnUrl } }
 
     @Published var dockModeEnabled: Bool { didSet { SettingsStore.dockModeEnabled = dockModeEnabled } }
+    @Published var thermalProtectThresholdC: Double { didSet { SettingsStore.thermalProtectThresholdC = thermalProtectThresholdC } }
     @Published var isDockModeEngaged = false
     @Published var isLaunchDaemonInstalled = false
     @Published var isPrivilegedHelperInstalled = false
@@ -150,14 +151,14 @@ final class BatteryModel: ObservableObject {
         self.smartPlugTurnOffUrl = SettingsStore.smartPlugTurnOffUrl
         self.smartPlugTurnOnUrl = SettingsStore.smartPlugTurnOnUrl
         self.dockModeEnabled = SettingsStore.dockModeEnabled
+        self.thermalProtectThresholdC = SettingsStore.thermalProtectThresholdC
         self.autoLowPowerModeEnabled = SettingsStore.autoLowPowerModeEnabled
         self.userTargetLimit = SettingsStore.userTargetLimit
         self.isAppleSilicon = SystemInfoReader.isAppleSilicon
 
         BatteryTelemetryReader.cpuTemperatureProvider = {
             var value: Double = 0
-            guard BatteryLoggerReadCPUTemperature(&value) == 1, value.isFinite, (0...120).contains(value) else { return nil }
-            return value
+            return (BatteryLoggerReadCPUTemperature(&value) == 1 && value.isFinite && (0...120).contains(value)) ? value : nil
         }
         BatteryTelemetryReader.chargeLimitProvider = {
             var smcLimit: Int32 = 0
@@ -167,7 +168,6 @@ final class BatteryModel: ObservableObject {
         HelperClient.shared.refreshStatus()
         self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonEnabled
         self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonEnabled
-
         self.healthHistory = HealthHistoryStore.load()
         syncLaunchAtLoginStatus()
         checkDeepSleepModeStatus()
@@ -176,16 +176,12 @@ final class BatteryModel: ObservableObject {
             await HelperClient.shared.migrateLegacyPrivilegedArtifactsIfNeeded()
             self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonEnabled
             self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonEnabled
-            if (self.snapshot.chargeLimit ?? 100) < 70 {
-                self.setChargeLimit(self.userTargetLimit)
-            }
+            if (self.snapshot.chargeLimit ?? 100) < 70 { self.setChargeLimit(self.userTargetLimit) }
         }
         checkCalendarOutings()
         setupObserversAndTimers()
         if autoShowBuddyOnLaunch {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                BatteryLoggerAppDelegate.toggleBuddyWindow(model: self)
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { BatteryLoggerAppDelegate.toggleBuddyWindow(model: self) }
         }
     }
 

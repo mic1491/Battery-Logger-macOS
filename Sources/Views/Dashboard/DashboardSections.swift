@@ -1,4 +1,5 @@
 import AppKit
+import Charts
 import SwiftUI
 
 extension DashboardView {
@@ -167,6 +168,34 @@ extension DashboardView {
                     Text("已累計記錄 \(model.healthHistory.count) 天樣本")
                         .font(.caption).foregroundStyle(Color.secondary)
                 }
+
+                if model.healthHistory.count >= 2 {
+                    Chart(model.healthHistory.suffix(30)) { item in
+                        AreaMark(
+                            x: .value("日期", String(item.date.suffix(5))),
+                            yStart: .value("基準", 75.0),
+                            yEnd: .value("健康度", item.health)
+                        )
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color.green.opacity(0.22), Color.green.opacity(0.02)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+
+                        LineMark(
+                            x: .value("日期", String(item.date.suffix(5))),
+                            y: .value("健康度", item.health)
+                        )
+                        .foregroundStyle(Color.green)
+                        .symbol(Circle())
+                    }
+                    .chartYScale(domain: 75...105)
+                    .frame(height: 110)
+                    .padding(.vertical, 2)
+                }
+
                 HStack(spacing: 24) {
                     if let first = model.healthHistory.first, let last = model.healthHistory.last {
                         VStack(alignment: .leading, spacing: 2) {

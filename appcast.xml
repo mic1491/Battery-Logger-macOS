@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <channel>
+        <title>Battery Logger macOS Updates</title>
+        <link>https://github.com/mic1491/Battery-Logger-macOS</link>
+        <description>Most recent updates for Battery Logger for macOS.</description>
+        <language>zh-Hant</language>
+        <item>
+            <title>Version 2.0.2</title>
+            <sparkle:releaseNotesLink>https://github.com/mic1491/Battery-Logger-macOS/releases/tag/v2.0.2</sparkle:releaseNotesLink>
+            <pubDate>Sun, 18 Oct 2026 12:00:00 +0800</pubDate>
+            <enclosure
+                url="https://github.com/mic1491/Battery-Logger-macOS/releases/download/v2.0.2/Battery_Logger_macOS_v2.0.2.dmg"
+                sparkle:version="202"
+                sparkle:shortVersionString="2.0.2"
+                type="application/octet-stream" />
+        </item>
+    </channel>
+</rss>

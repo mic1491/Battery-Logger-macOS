@@ -242,11 +242,42 @@ struct SmartIntelligenceCard: View {
                         .foregroundStyle(.indigo)
                     Text("背包防悶燒與睡眠守護")
                         .font(.subheadline.bold())
+                    Spacer()
+                    Button("掃描日誌") {
+                        model.analyzeRecentSleepLogManually()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help("立即解析系統 pmset -g log 最近一次休眠與 DarkWake 喚醒紀錄")
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     if let sleep = model.lastSleepReport {
-                        Text("最近休眠（\(String(format: "%.1f", sleep.durationHours)) 小時）：掉電 \(sleep.drainPercent)%")
-                            .font(.caption.bold())
+                        HStack(spacing: 8) {
+                            Text("最近休眠（\(String(format: "%.1f", sleep.durationHours)) 小時）：掉電 \(sleep.drainPercent)%")
+                                .font(.caption.bold())
+                            if sleep.darkWakeCount > 0 {
+                                Text("DarkWake \(sleep.darkWakeCount) 次")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.orange.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(Color.orange)
+                            }
+                        }
+                        if sleep.topWakeReason != nil || sleep.topWakeProcess != nil {
+                            HStack(spacing: 8) {
+                                if let reason = sleep.topWakeReason {
+                                    Text("主要硬體源：\(reason)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let proc = sleep.topWakeProcess {
+                                    Text("排程程序：\(proc)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                         Text("喚醒溫度：\(String(format: "%.1f°C", sleep.wakeTemperature)) · \(sleep.summary)")
                             .font(.caption2)
                             .foregroundStyle(sleep.isSafe ? Color.secondary : Color.red)
@@ -269,7 +300,7 @@ struct SmartIntelligenceCard: View {
                             .padding(.top, 2)
                         }
                     } else {
-                        Text("暫無最近休眠取樣。闔蓋睡眠時系統將自動記錄耗電與溫度變化，防止在電腦包內悶燒。")
+                        Text("暫無最近休眠取樣。可點擊右上「掃描日誌」解析系統 DarkWake 紀錄，或於下次闔蓋睡眠時自動記錄。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
 

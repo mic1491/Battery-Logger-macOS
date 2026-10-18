@@ -1,12 +1,20 @@
 import Foundation
+import IOKit
+import IOKit.ps
 import Security
 
 final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelperProtocol {
     private let stateQueue = DispatchQueue(label: "local.codex.batterylogger.helper.state")
+    private var closedLoopTimer: DispatchSourceTimer?
+    private var iopsRunLoopSource: CFRunLoopSource?
+    private var sigtermSource: DispatchSourceSignal?
+    private var sigintSource: DispatchSourceSignal?
 
     override init() {
         super.init()
         applyPersistedStateOnLaunch()
+        startClosedLoopMonitor()
+        setupSignalHandlers()
     }
 
     // MARK: - NSXPCListenerDelegate (Caller Code Signing Verification)
@@ -21,6 +29,125 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
         newConnection.exportedObject = self
         newConnection.resume()
         return true
+    }
+
+    // MARK: - Signal Handlers & Safe Hardware Recovery
+
+    private func setupSignalHandlers() {
+        signal(SIGTERM, SIG_IGN)
+        signal(SIGINT, SIG_IGN)
+
+        let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: stateQueue)
+        termSrc.setEventHandler { [weak self] in
+            self?.restoreDefaultChargingLocked()
+            exit(0)
+        }
+        termSrc.resume()
+        sigtermSource = termSrc
+
+        let intSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: stateQueue)
+        intSrc.setEventHandler { [weak self] in
+            self?.restoreDefaultChargingLocked()
+            exit(0)
+        }
+        intSrc.resume()
+        sigintSource = intSrc
+    }
+
+    private func restoreDefaultChargingLocked() {
+        _ = BatteryLoggerSetChargingInhibited(0)
+        _ = BatteryLoggerSetAdapterDisabled(0)
+    }
+
+    // MARK: - Closed-Loop Charge Monitor (Apple Silicon & Fallback)
+
+    private func startClosedLoopMonitor() {
+        let timer = DispatchSource.makeTimerSource(queue: stateQueue)
+        timer.schedule(deadline: .now() + 30, repeating: 60, leeway: .seconds(5))
+        timer.setEventHandler { [weak self] in
+            self?.enforceClosedLoopOnStateQueue()
+        }
+        timer.resume()
+        closedLoopTimer = timer
+
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        if let loopSource = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let helper = Unmanaged<BatteryHelperService>.fromOpaque(ctx).takeUnretainedValue()
+            helper.stateQueue.async {
+                helper.enforceClosedLoopOnStateQueue()
+            }
+        }, context)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), loopSource, .commonModes)
+            iopsRunLoopSource = loopSource
+        }
+    }
+
+    private func readCurrentBatteryPercent() -> Int? {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
+            return nil
+        }
+        for ps in list {
+            if let desc = IOPSGetPowerSourceDescription(snapshot, ps)?.takeUnretainedValue() as? [String: Any],
+               let cur = desc[kIOPSCurrentCapacityKey as String] as? Int {
+                return cur
+            }
+        }
+        return nil
+    }
+
+    /// 在 stateQueue 中執行閉迴路充電控制（用於無 BCLM 之 Apple Silicon 機型）
+    @discardableResult
+    private func enforceClosedLoopOnStateQueue(explicitLimit: Int? = nil) -> (success: Bool, error: String?) {
+        if explicitLimit == nil {
+            var bclmVal: Int32 = 0
+            if BatteryLoggerReadChargeLimit(&bclmVal) == 1 {
+                return (true, nil)
+            }
+        }
+        var st = loadState()
+        let limit = explicitLimit ?? st.chargeLimit
+        st.chargeLimit = limit
+
+        // 若目標為 100%，解除充電抑制
+        if limit >= 100 {
+            let code = BatteryLoggerSetChargingInhibited(0)
+            st.chargingInhibited = false
+            st.updatedAt = Date()
+            saveState(st)
+            return code == 1
+                ? (true, nil)
+                : (false, "解除 SMC 充電抑制失敗 (錯誤碼 \(code))")
+        }
+
+        // 若正處於主動放電 (adapterDisabled == true)，優先維持主動放電
+        if st.adapterDisabled == true {
+            saveState(st)
+            return (true, nil)
+        }
+
+        let currentPct = readCurrentBatteryPercent() ?? 0
+        let currentlyInhibited = st.chargingInhibited ?? false
+        let shouldInhibit: Bool
+        if currentPct >= limit {
+            shouldInhibit = true
+        } else if currentPct <= limit - 3 {
+            shouldInhibit = false
+        } else {
+            shouldInhibit = currentlyInhibited
+        }
+
+        let code = BatteryLoggerSetChargingInhibited(shouldInhibit ? 1 : 0)
+        if code == 1 {
+            st.chargingInhibited = shouldInhibit
+            st.updatedAt = Date()
+            saveState(st)
+            return (true, nil)
+        } else {
+            saveState(st)
+            return (false, "寫入 Apple Silicon SMC 充電控制暫存器失敗 (錯誤碼 \(code))")
+        }
     }
 
     // MARK: - Persisted State Management (/Library/Application Support/BatteryLogger/helper-state.json)
@@ -61,7 +188,10 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
         stateQueue.sync {
             let state = loadState()
             if (50...100).contains(state.chargeLimit) {
-                _ = BatteryLoggerWriteChargeLimit(Int32(state.chargeLimit))
+                let bclmCode = BatteryLoggerWriteChargeLimit(Int32(state.chargeLimit))
+                if bclmCode != 1 {
+                    _ = enforceClosedLoopOnStateQueue(explicitLimit: state.chargeLimit)
+                }
             }
             if let inhibit = state.chargingInhibited {
                 _ = BatteryLoggerSetChargingInhibited(inhibit ? 1 : 0)
@@ -102,7 +232,7 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
             reply(Int(val), nil)
         } else {
             let state = stateQueue.sync { loadState() }
-            reply(state.chargeLimit, "無法直接由 SMC 讀取 BCLM，回傳已儲存狀態")
+            reply(state.chargeLimit, nil)
         }
     }
 
@@ -116,12 +246,20 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
             stateQueue.sync {
                 var st = loadState()
                 st.chargeLimit = percent
+                if percent == 100 {
+                    st.chargingInhibited = false
+                    _ = BatteryLoggerSetChargingInhibited(0)
+                }
                 st.updatedAt = Date()
                 saveState(st)
             }
             reply(true, nil)
         } else {
-            reply(false, "寫入 SMC BCLM 失敗 (錯誤碼 \(code))")
+            // Apple Silicon (無 BCLM)：改由 CHTE / CH0B / CH0C 閉迴路控制
+            let result = stateQueue.sync {
+                enforceClosedLoopOnStateQueue(explicitLimit: percent)
+            }
+            reply(result.success, result.error)
         }
     }
 

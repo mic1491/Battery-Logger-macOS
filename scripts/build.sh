@@ -67,8 +67,8 @@ SWIFT_SOURCES=(
   Sources/Services/**/*.swift
   Sources/Views/**/*.swift
 )
-xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/x86_64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-x86_64"
-xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/arm64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-arm64"
+xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit -framework Charts "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/x86_64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-x86_64"
+xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit -framework Charts "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/arm64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-arm64"
 lipo -create "$BUILD_CACHE/BatteryLogger-x86_64" "$BUILD_CACHE/BatteryLogger-arm64" -output "$BUILD_CACHE/BatteryLogger"
 
 echo "4/4 Compiling WidgetKit extension (BatteryLoggerWidget)..."
@@ -187,10 +187,19 @@ cat > "$WIDGET_ENTITLEMENTS" <<'ENTITLEMENTS'
 ENTITLEMENTS
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
-codesign --force --sign - --identifier "local.codex.batterylogger.v2.widget" --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET"
-codesign --force --sign - --identifier "local.codex.batterylogger.helper" "$APP/Contents/MacOS/BatteryLoggerHelper"
-codesign --force --sign - --identifier "local.codex.batterylogger.v2" "$APP/Contents/MacOS/BatteryLogger"
-codesign --force --sign - --identifier "local.codex.batterylogger.v2" "$APP"
+
+SIGN_IDENTITY="${DEVELOPER_ID_APP:--}"
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+  echo "使用 Developer ID 憑證簽章：$SIGN_IDENTITY"
+  SIGN_FLAGS=(--force --sign "$SIGN_IDENTITY" --timestamp --options runtime)
+else
+  SIGN_FLAGS=(--force --sign -)
+fi
+
+codesign "${SIGN_FLAGS[@]}" --identifier "local.codex.batterylogger.v2.widget" --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET"
+codesign "${SIGN_FLAGS[@]}" --identifier "local.codex.batterylogger.helper" "$APP/Contents/MacOS/BatteryLoggerHelper"
+codesign "${SIGN_FLAGS[@]}" --identifier "local.codex.batterylogger.v2" "$APP/Contents/MacOS/BatteryLogger"
+codesign "${SIGN_FLAGS[@]}" --identifier "local.codex.batterylogger.v2" "$APP"
 echo "✅ 已建立 Battery Logger.app (v${VERSION} Build ${BUILD_NUMBER})。"
 
 if [[ "$INSTALL_TO_APPLICATIONS" == "true" ]]; then

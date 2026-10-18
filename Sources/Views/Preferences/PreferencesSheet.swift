@@ -54,15 +54,17 @@ struct PreferencesSheet: View {
                         intelligenceTab
                     case .diagnostics:
                         diagnosticsTab
+                    case .labs:
+                        labsTab
                     }
                 }
                 .padding(18)
             }
         }
-        .frame(minWidth: 560, idealWidth: 600, minHeight: 520, idealHeight: 580)
+        .frame(minWidth: 580, idealWidth: 620, minHeight: 520, idealHeight: 580)
     }
 
-    // MARK: - 1. General & Appearance
+    // MARK: - 1. General & Thermal Protection
     @ViewBuilder
     var generalTab: some View {
         GroupBox("一般與系統啟動") {
@@ -75,7 +77,6 @@ struct PreferencesSheet: View {
                     Text("請在系統設定「一般」>「登入項目」中允許此 App。").font(.caption).foregroundStyle(.secondary)
                     Button("打開登入項目設定") { model.openLoginItemsSettings() }
                 }
-                Toggle("啟動 App 時自動顯示桌面電池精靈", isOn: $model.autoShowBuddyOnLaunch)
 
                 Divider()
 
@@ -88,6 +89,35 @@ struct PreferencesSheet: View {
                     }
                 }
                 .pickerStyle(.menu)
+            }
+            .padding(4)
+        }
+
+        GroupBox("🌡️ 高溫過熱自動暫停充電與溫度閥值 (P2-3)") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("高溫暫停充電門檻：")
+                        .font(.subheadline.bold())
+                    Text(String(format: "%.1f°C", model.thermalProtectThresholdC))
+                        .font(.subheadline.monospacedDigit().bold())
+                        .foregroundStyle(Color.orange)
+                    Spacer()
+                    Text(String(format: "自動復充溫度：≤ %.1f°C (遲滯 -3.0°C)", model.thermalProtectThresholdC - 3.0))
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+
+                Slider(value: $model.thermalProtectThresholdC, in: 33.0...40.0, step: 0.5) {
+                    Text("高溫門檻")
+                } minimumValueLabel: {
+                    Text("33°C").font(.caption2)
+                } maximumValueLabel: {
+                    Text("40°C").font(.caption2)
+                }
+
+                Text("• 當插電且電池溫度達設定門檻（預設 35.0°C）時，智慧管家將自動發送 SMC 充電抑制指令暫停充電。\n• 待電池自然冷卻降低 3.0°C 後自動恢復溫和充電，徹底預防高溫高壓下電解液產氣鼓包。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .padding(4)
         }
@@ -108,35 +138,7 @@ struct PreferencesSheet: View {
             .padding(4)
         }
 
-        GroupBox("桌面電池精靈（懸浮管家）") {
-            VStack(alignment: .leading, spacing: 10) {
-                Picker("外觀造型主題", selection: $model.buddySkin) {
-                    ForEach(BuddySkin.allCases) { skin in
-                        Text(skin.displayName).tag(skin)
-                    }
-                }
-                .pickerStyle(.menu)
-
-                Toggle("靠近螢幕邊緣時自動磁吸探頭（微縮半臉不擋視野）", isOn: $model.edgeDockingEnabled)
-                Toggle("鎖定精靈位置（防止滑鼠拖曳誤觸）", isOn: $model.buddyLocked)
-
-                HStack {
-                    Text("位置管理：")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("重設精靈位置至螢幕右下角") {
-                        BatteryLoggerAppDelegate.resetBuddyPosition()
-                    }
-                    .controlSize(.small)
-                }
-
-                Text("• 雙擊精靈：360 度特技翻轉，隨機揭開電芯壓差、累計陪伴時間或彩蛋！\n• 甩動物理：拖曳快速甩動時精靈會短暫暈眩（😵‍💫）。\n• 智慧情境：自動辨識快充瓦數、放電暴增警報、90分鐘久坐喝水提醒（☕️）與深夜節律（💤）。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(4)
-        }
-
-        GroupBox("軟體版本與 GitHub 更新") {
+        GroupBox("軟體版本與自動更新 (Appcast XML / GitHub Releases)") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -147,7 +149,7 @@ struct PreferencesSheet: View {
                                 .font(.caption)
                                 .foregroundStyle(UpdateChecker.shared.hasUpdate ? Color.orange : Color.secondary)
                         } else {
-                            Text("開源專案：github.com/mic1491/Battery-Logger-macOS")
+                            Text("更新來源：Appcast XML 簽章源與 GitHub Releases (mic1491/Battery-Logger-macOS)")
                                 .font(.caption2)
                                 .foregroundStyle(Color.secondary)
                         }
@@ -155,8 +157,8 @@ struct PreferencesSheet: View {
                     Spacer()
                     if UpdateChecker.shared.isChecking {
                         ProgressView().controlSize(.small)
-                    } else if UpdateChecker.shared.hasUpdate, let url = UpdateChecker.shared.releaseURL {
-                        Button("下載新版") {
+                    } else if UpdateChecker.shared.hasUpdate, let url = UpdateChecker.shared.downloadURL ?? UpdateChecker.shared.releaseURL {
+                        Button("下載新版 DMG") {
                             NSWorkspace.shared.open(url)
                         }
                         .buttonStyle(.borderedProminent)
@@ -174,19 +176,19 @@ struct PreferencesSheet: View {
         }
     }
 
-    // MARK: - 2. Notifications & iMessage
+    // MARK: - 2. Notifications
     @ViewBuilder
     var notificationsTab: some View {
         GroupBox("系統通知與警報") {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("啟用系統原生通知橫幅", isOn: $model.notificationsEnabled)
+                Toggle("啟用系統原生通知橫幅 (UNUserNotificationCenter)", isOn: $model.notificationsEnabled)
                     .onChange(of: model.notificationsEnabled) { enabled in
                         if enabled { BatteryNotificationManager.shared.requestAuthorization() }
                     }
                 if model.notificationsEnabled {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("達到保護上限時通知（如 85% / 90%）", isOn: $model.notifyOnLimitReached)
-                        Toggle("電池高溫警報（溫度 ≥ 37°C 預防鼓包）", isOn: $model.notifyOnHighTemp)
+                        Toggle("電池高溫警報（溫度 ≥ \(String(format: "%.1f°C", model.thermalProtectThresholdC)) 預防鼓包）", isOn: $model.notifyOnHighTemp)
                         Toggle("低電量預警（電量 ≤ 20% 避免過度放電）", isOn: $model.notifyOnLowBattery)
                     }
                     .padding(.leading, 18)
@@ -195,100 +197,16 @@ struct PreferencesSheet: View {
             .padding(4)
         }
 
-        GroupBox("📱 iPhone iMessage 充電完成通知") {
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle("充電達標時自動發送 iMessage 至 iPhone", isOn: $model.notifyIPhoneViaIMessage)
-                    .font(.subheadline.bold())
-
-                if model.notifyIPhoneViaIMessage {
-                    VStack(alignment: .leading, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("接收對象（您的 iPhone 手機號碼或 Apple ID 信箱）：")
-                                .font(.caption.bold())
-                            HStack {
-                                TextField("例如：0912345678 或 mic1491@gmail.com", text: $model.iPhoneIMessageTarget)
-                                    .textFieldStyle(.roundedBorder)
-
-                                Button(action: {
-                                    model.sendTestIMessage()
-                                }) {
-                                    HStack(spacing: 4) {
-                                        if model.isTestingIMessage {
-                                            ProgressView().controlSize(.small)
-                                        } else {
-                                            Image(systemName: "paperplane.fill")
-                                        }
-                                        Text("發送測試")
-                                    }
-                                }
-                                .disabled(model.iPhoneIMessageTarget.trimmingCharacters(in: .whitespaces).isEmpty || model.isTestingIMessage)
-                            }
-                        }
-
-                        if let testResult = model.iMessageTestResult {
-                            HStack(spacing: 5) {
-                                Image(systemName: testResult.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                    .foregroundStyle(testResult.isSuccess ? Color.green : Color.red)
-                                Text(testResult.message)
-                                    .font(.caption)
-                                    .foregroundStyle(testResult.isSuccess ? Color.green : Color.red)
-                            }
-                        }
-
-                        Picker("通知觸發時機", selection: $model.iPhoneNotifyThreshold) {
-                            ForEach(IPhoneNotifyThreshold.allCases) { threshold in
-                                Text(threshold.displayName).tag(threshold)
-                            }
-                        }
-                        .pickerStyle(.radioGroup)
-
-                        Text("• 零額外安裝：由 Mac 內建 Messages 服務直接送出，iPhone 與 Apple Watch 會同步即時收到 iMessage 通知與震動。\n• 每次接上電源只在首次達標時通知一次，拔掉電源後自動重置。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.leading, 18)
+        GroupBox("進階跨裝置與智慧插座通知") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("iPhone iMessage 充電完成推播、HomeKit / HTTP 智慧插座斷電連動、語音播報與桌面懸浮精靈已收納至「🧪 實驗室 (Labs)」分頁。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("前往「🧪 實驗室」分頁設定") {
+                    selectedTab = .labs
                 }
-            }
-            .padding(4)
-        }
-
-        GroupBox("🔌 智慧插座連動 (HomeKit / HTTP Webhook)") {
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle("充電達上限時自動觸發智慧插座斷電", isOn: $model.smartPlugWebhookEnabled)
-                    .font(.subheadline.bold())
-
-                if model.smartPlugWebhookEnabled {
-                    VStack(alignment: .leading, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("達標斷電 Webhook URL：").font(.caption.bold())
-                            HStack {
-                                TextField("例如：http://192.168.1.50/relay/0?turn=off", text: $model.smartPlugTurnOffUrl)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("測試斷電") {
-                                    model.triggerSmartPlug(turnOff: true)
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("低電量復電 Webhook URL：").font(.caption.bold())
-                            HStack {
-                                TextField("例如：http://192.168.1.50/relay/0?turn=on", text: $model.smartPlugTurnOnUrl)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("測試復電") {
-                                    model.triggerSmartPlug(turnOff: false)
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        Text("• 支援 Home Assistant, Tapo, Shelly, Eve, IFTTT 等支援 HTTP GET/POST 的區域網路或雲端智慧插座。\n• 達標時實體斷電，徹底免除充電頭長期插在牆壁待機之微量發熱。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.leading, 18)
-                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
             .padding(4)
         }

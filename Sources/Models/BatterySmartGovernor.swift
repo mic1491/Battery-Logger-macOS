@@ -23,22 +23,29 @@ extension BatteryModel {
         }
         lastObservedOnAC = isAC
 
-        // 2. Thermal Safeguard
-        if isAC && temp >= 36.5 && currentLimit > 85 && !thermalThrottleActive {
+        // 2. Thermal Safeguard (P2-3: Configurable threshold with automatic pause & 3°C hysteresis resume)
+        let threshold = thermalProtectThresholdC
+        let resumeTemp = threshold - 3.0
+        if isAC && temp >= threshold && !thermalThrottleActive {
             let now = Date()
-            if lastThermalThrottleTime == nil || now.timeIntervalSince(lastThermalThrottleTime!) > 600 {
+            if lastThermalThrottleTime == nil || now.timeIntervalSince(lastThermalThrottleTime!) > 300 {
                 lastThermalThrottleTime = now
                 thermalThrottleActive = true
-                smartStatusTip = String(format: "高溫熱防護啟動（%.1f°C），已自動下調充電上限至 85%% 防止電解液產氣膨脹。", temp)
+                smartStatusTip = String(format: "🌡️ 高溫熱防護啟動（%.1f°C ≥ %.1f°C）：已自動暫停充電，待降溫至 %.1f°C 以下自動恢復。", temp, threshold, resumeTemp)
                 Self.postNotification(
-                    title: "🌡️ 高溫熱防護啟動",
-                    body: String(format: "電池溫度達 %.1f°C，智慧管家已主動下調至 85%% 以保護電芯。", temp)
+                    title: "🌡️ 高溫熱防護：自動暫停充電",
+                    body: String(format: "電池溫度達 %.1f°C（門檻 %.1f°C），已暫停充電防止高溫高壓電解液產氣膨脹，降溫至 %.1f°C 將自動復充。", temp, threshold, resumeTemp)
                 )
-                setChargeLimit(85)
+                Task { _ = await HelperClient.shared.setChargingInhibited(true) }
+                if currentLimit > 80 {
+                    writeSMCHardwareLimit(80)
+                }
             }
-        } else if temp < 33.0 && thermalThrottleActive {
+        } else if temp <= resumeTemp && thermalThrottleActive {
             thermalThrottleActive = false
-            smartStatusTip = nil
+            smartStatusTip = String(format: "✅ 電池已降溫至 %.1f°C，自動恢復 %d%% 溫和充電。", temp, userTargetLimit)
+            Task { _ = await HelperClient.shared.setChargingInhibited(false) }
+            writeSMCHardwareLimit(userTargetLimit)
         }
 
         // 3. Sailing Mode
