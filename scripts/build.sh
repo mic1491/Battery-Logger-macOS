@@ -39,8 +39,9 @@ fi
 echo "Building Battery Logger v${VERSION} (Build ${BUILD_NUMBER}) in ${MODE} mode..."
 
 APP="$ROOT_DIR/Battery Logger.app"
-BUILD_CACHE="${TMPDIR:-/private/tmp}/battery-logger-module-cache"
+BUILD_CACHE="${TMPDIR:-/private/tmp}/battery-logger-build-$$"
 mkdir -p "$BUILD_CACHE/x86_64/modules" "$BUILD_CACHE/arm64/modules"
+trap 'rm -rf "$BUILD_CACHE"' EXIT INT TERM
 
 echo "1/4 Compiling C SMC bridge (Universal x86_64 + arm64)..."
 xcrun clang -O2 -arch x86_64 -mmacosx-version-min=13.0 -c "SMCTemperature.c" -o "$BUILD_CACHE/x86_64/SMCTemperature.o"
