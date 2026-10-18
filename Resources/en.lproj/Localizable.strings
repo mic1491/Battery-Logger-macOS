@@ -3,7 +3,7 @@
 "TAB_INTELLIGENCE" = "🧠 AI & Smart Defense";
 "TAB_DIAGNOSTICS" = "🔬 Deep Diagnostics";
 "APP_TITLE" = "Mac Battery Logger";
-"APP_SUBTITLE" = "v2.0.1 (Build 51) · Dev: Matt";
+"APP_SUBTITLE" = "%@ · Dev: Matt";
 "BTN_PREFERENCES" = "Preferences";
 "BTN_GUIDE" = "Guide";
 "BTN_REFRESH" = "Refresh";

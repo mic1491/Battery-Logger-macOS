@@ -100,6 +100,9 @@ public final class LocalizationManager: ObservableObject {
         }
 
         if args.isEmpty {
+            if key == "APP_SUBTITLE" && format.contains("%@") {
+                return String(format: format, AppVersion.display)
+            }
             return format
         } else {
             return String(format: format, arguments: args)
@@ -113,7 +116,7 @@ public final class LocalizationManager: ObservableObject {
             "TAB_INTELLIGENCE": "🧠 智能守護與 AI",
             "TAB_DIAGNOSTICS": "🔬 深度技術與分析",
             "APP_TITLE": "Mac 電池耗電記錄器",
-            "APP_SUBTITLE": "v2.0.1 (Build 51) · 開發者：Matt",
+            "APP_SUBTITLE": "%@ · 開發者：Matt",
             "BTN_PREFERENCES": "偏好設定",
             "BTN_GUIDE": "指南",
             "BTN_REFRESH": "重新整理",
@@ -137,7 +140,7 @@ public final class LocalizationManager: ObservableObject {
             "TAB_INTELLIGENCE": "🧠 AI & Smart Defense",
             "TAB_DIAGNOSTICS": "🔬 Deep Diagnostics",
             "APP_TITLE": "Mac Battery Logger",
-            "APP_SUBTITLE": "v2.0.1 (Build 51) · Dev: Matt",
+            "APP_SUBTITLE": "%@ · Dev: Matt",
             "BTN_PREFERENCES": "Preferences",
             "BTN_GUIDE": "Guide",
             "BTN_REFRESH": "Refresh",
@@ -161,7 +164,7 @@ public final class LocalizationManager: ObservableObject {
             "TAB_INTELLIGENCE": "🧠 AI・スマート保護",
             "TAB_DIAGNOSTICS": "🔬 詳細診断",
             "APP_TITLE": "Mac バッテリーロガー",
-            "APP_SUBTITLE": "v2.0.1 (Build 51) · 開発者: Matt",
+            "APP_SUBTITLE": "%@ · 開発者: Matt",
             "BTN_PREFERENCES": "環境設定",
             "BTN_GUIDE": "ガイド",
             "BTN_REFRESH": "更新",
@@ -186,8 +189,8 @@ public final class LocalizationManager: ObservableObject {
 // MARK: - 便利全域呼叫函數 (Global tr helper)
 
 @MainActor
-public func tr(_ key: String, _ args: CVarArg...) -> String {
-    LocalizationManager.shared.tr(key, args)
+public func tr(_ key: String) -> String {
+    LocalizationManager.shared.tr(key)
 }
 
 @MainActor

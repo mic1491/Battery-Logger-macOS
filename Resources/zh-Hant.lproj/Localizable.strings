@@ -3,7 +3,7 @@
 "TAB_INTELLIGENCE" = "🧠 智能守護與 AI";
 "TAB_DIAGNOSTICS" = "🔬 深度技術與分析";
 "APP_TITLE" = "Mac 電池耗電記錄器";
-"APP_SUBTITLE" = "v2.0.1 (Build 51) · 開發者：Matt";
+"APP_SUBTITLE" = "%@ · 開發者：Matt";
 "BTN_PREFERENCES" = "偏好設定";
 "BTN_GUIDE" = "指南";
 "BTN_REFRESH" = "重新整理";

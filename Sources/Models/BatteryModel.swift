@@ -246,8 +246,9 @@ final class BatteryModel: ObservableObject {
         self.smartPlugTurnOnUrl = UserDefaults.standard.string(forKey: "smartPlugTurnOnUrl") ?? ""
 
         self.dockModeEnabled = UserDefaults.standard.object(forKey: "dockModeEnabled") as? Bool ?? true
-        self.isLaunchDaemonInstalled = FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/local.codex.batterylogger.helper.plist")
-        self.isPrivilegedHelperInstalled = FileManager.default.fileExists(atPath: "/usr/local/bin/smc-battery-tool")
+        HelperClient.shared.refreshStatus()
+        self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonEnabled
+        self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonEnabled
         self.autoLowPowerModeEnabled = UserDefaults.standard.object(forKey: "autoLowPowerModeEnabled") as? Bool ?? true
 
         #if arch(arm64)
@@ -269,8 +270,13 @@ final class BatteryModel: ObservableObject {
         syncLaunchAtLoginStatus()
         checkDeepSleepModeStatus()
         refresh()
-        if (self.snapshot.chargeLimit ?? 100) < 70 {
-            self.setChargeLimit(self.userTargetLimit)
+        Task { @MainActor in
+            await HelperClient.shared.migrateLegacyPrivilegedArtifactsIfNeeded()
+            self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonEnabled
+            self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonEnabled
+            if (self.snapshot.chargeLimit ?? 100) < 70 {
+                self.setChargeLimit(self.userTargetLimit)
+            }
         }
         checkCalendarOutings()
 
@@ -388,7 +394,7 @@ final class BatteryModel: ObservableObject {
         ================================================================================
         Mac 電池健康度與硬體深度診斷報告 (Battery Diagnostic Report)
         產生時間：\(dateStr)
-        開發者：Matt · Battery Logger v2.0.1
+        開發者：Matt · Battery Logger \(AppVersion.tag)
         ================================================================================
 
         【一、 系統與硬體資訊】
@@ -589,6 +595,7 @@ final class BatteryModel: ObservableObject {
                 if pct <= target {
                     isDischargeOnACActive = false
                     smartStatusTip = "主動放電完成：電量已降至 \(target)% 上限，切回外接電源旁路保護！"
+                    Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
                     writeSMCHardwareLimit(target)
                     Self.postNotification(title: "主動放電完成", body: "電量已降至 \(target)%，系統恢復外接電源旁路。")
                 }
@@ -708,6 +715,7 @@ final class BatteryModel: ObservableObject {
     func toggleDischargeOnAC() {
         if isDischargeOnACActive {
             isDischargeOnACActive = false
+            Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
             writeSMCHardwareLimit(userTargetLimit)
             limitMessage = "已取消主動放電模式"
         } else {
@@ -717,6 +725,7 @@ final class BatteryModel: ObservableObject {
             }
             isDischargeOnACActive = true
             smartStatusTip = "主動放電中：正在將電量降至 \(userTargetLimit)%…"
+            Task { _ = await HelperClient.shared.setForceDischargeOnAC(true) }
             writeSMCHardwareLimit(userTargetLimit)
         }
     }
@@ -758,142 +767,101 @@ final class BatteryModel: ObservableObject {
 
     func installLaunchDaemonHelper() {
         let targetVal = userTargetLimit
-        let script = """
-        do shell script "mkdir -p /Library/LaunchDaemons && cat << 'EOF' > /Library/LaunchDaemons/local.codex.batterylogger.helper.plist
-        <?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>
-        <!DOCTYPE plist PUBLIC \\"-//Apple//DTD PLIST 1.0//EN\\" \\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\\">
-        <plist version=\\"1.0\\">
-        <dict>
-            <key>Label</key>
-            <string>local.codex.batterylogger.helper</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>/Applications/Battery Logger.app/Contents/Resources/smc-battery-tool</string>
-                <string>write</string>
-                <string>\(targetVal)</string>
-            </array>
-            <key>RunAtLoad</key>
-            <true/>
-        </dict>
-        </plist>
-        EOF
-        launchctl load /Library/LaunchDaemons/local.codex.batterylogger.helper.plist 2>/dev/null || true" with administrator privileges
-        """
-        var err: NSDictionary?
-        let res = NSAppleScript(source: script)?.executeAndReturnError(&err)
-        if res != nil && err == nil {
+        let (success, err) = HelperClient.shared.installOrRegisterDaemon()
+        if success {
             isLaunchDaemonInstalled = true
-            Self.postNotification(title: "開機守護安裝成功", body: "系統即使重新開機停留在登入畫面，亦會自動維持 \(targetVal)% 充電上限！")
+            isPrivilegedHelperInstalled = true
+            Task {
+                _ = await HelperClient.shared.setChargeLimit(targetVal)
+            }
+            Self.postNotification(title: "開機守護與 XPC 服務已啟用", body: "系統已註冊 SMAppService 守護服務，即使重開機停留在登入畫面亦會自動維持 \(targetVal)% 充電上限！")
         } else {
-            errorMessage = "安裝失敗：需管理員授權以寫入 /Library/LaunchDaemons"
+            errorMessage = err ?? "註冊 SMAppService 守護服務失敗"
         }
     }
 
     func uninstallLaunchDaemonHelper() {
-        let script = """
-        do shell script "launchctl unload /Library/LaunchDaemons/local.codex.batterylogger.helper.plist 2>/dev/null || true; rm -f /Library/LaunchDaemons/local.codex.batterylogger.helper.plist" with administrator privileges
-        """
-        var err: NSDictionary?
-        let res = NSAppleScript(source: script)?.executeAndReturnError(&err)
-        if res != nil && err == nil {
+        let (success, err) = HelperClient.shared.unregisterDaemon()
+        if success {
             isLaunchDaemonInstalled = false
-            Self.postNotification(title: "開機守護已解除", body: "已成功移除底層開機守護服務。")
+            isPrivilegedHelperInstalled = false
+            Self.postNotification(title: "開機守護已解除", body: "已成功解除 SMAppService 底層守護服務。")
+        } else if let err {
+            errorMessage = err
         }
     }
 
     func installPrivilegedHelper() {
-        var toolPath: String?
-        if let bundled = Bundle.main.url(forResource: "smc-battery-tool", withExtension: nil)?.path,
-           FileManager.default.fileExists(atPath: bundled) {
-            toolPath = bundled
-        } else {
-            let candidates = [
-                "/Applications/Battery Logger.app/Contents/Resources/smc-battery-tool",
-                URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/smc-battery-tool").path,
-                "/tmp/smc_battery_tool_universal",
-                "/tmp/smc_battery_tool"
-            ]
-            toolPath = candidates.first(where: { FileManager.default.fileExists(atPath: $0) })
-        }
-
-        guard let tool = toolPath else {
-            errorMessage = "找不到內置 smc-battery-tool 檔案，無法安裝特權服務。"
-            return
-        }
-
-        let script = """
-        do shell script "mkdir -p /usr/local/bin && cp -f '\(tool)' /usr/local/bin/smc-battery-tool && chown root:wheel /usr/local/bin/smc-battery-tool && chmod 4755 /usr/local/bin/smc-battery-tool" with administrator privileges
-        """
-        var err: NSDictionary?
-        let res = NSAppleScript(source: script)?.executeAndReturnError(&err)
-        if res != nil && err == nil {
-            isPrivilegedHelperInstalled = true
-            Self.postNotification(title: "免密碼 Helper 安裝成功", body: "從此所有充電上限調節、航行滑行與底座模式切換皆全自動靜默執行，不再跳出密碼框！")
-        } else {
-            errorMessage = "安裝失敗：需管理員授權以複製並設定 SUID。"
-        }
+        installLaunchDaemonHelper()
     }
 
     func uninstallPrivilegedHelper() {
-        let script = "do shell script \"rm -f /usr/local/bin/smc-battery-tool\" with administrator privileges"
-        var err: NSDictionary?
-        let res = NSAppleScript(source: script)?.executeAndReturnError(&err)
-        if res != nil && err == nil {
-            isPrivilegedHelperInstalled = false
-            Self.postNotification(title: "免密碼 Helper 已解除", body: "已成功從系統移除特權工具。")
-        }
+        uninstallLaunchDaemonHelper()
     }
 
     func setSystemLowPowerMode(enabled: Bool) {
-        let arg = enabled ? "1" : "0"
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        proc.arguments = ["-a", "lowpowermode", arg]
-        try? proc.run()
+        Task {
+            _ = await HelperClient.shared.setLowPowerMode(enabled)
+        }
     }
 
-    /// 🌙 極致深度睡眠：檢測目前電池模式下是否已關閉 TCP 連網喚醒 (tcpkeepalive)
+    /// 🌙 極致深度睡眠：非阻塞檢測目前電池模式下是否已關閉 TCP 連網喚醒 (tcpkeepalive)
     func checkDeepSleepModeStatus() {
+        Task.detached(priority: .utility) {
+            let isOff = Self.readDeepSleepModeStatusSync()
+            await MainActor.run {
+                self.isDeepSleepModeActive = isOff
+            }
+        }
+    }
+
+    nonisolated static func readDeepSleepModeStatusSync() -> Bool {
         let pipe = Pipe()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         proc.arguments = ["-g", "custom"]
         proc.standardOutput = pipe
-        try? proc.run()
-        proc.waitUntilExit()
+        do {
+            try proc.run()
+        } catch {
+            return false
+        }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        if let out = String(data: data, encoding: .utf8) {
-            // 尋找 Battery Power 下的 tcpkeepalive 設定
-            let sections = out.components(separatedBy: "AC Power:")
-            if let battSec = sections.first {
-                let isOff = battSec.contains("tcpkeepalive         0") || battSec.contains("tcpkeepalive\t\t0")
-                Task { @MainActor in
-                    self.isDeepSleepModeActive = isOff
-                }
-                return
-            }
+        proc.waitUntilExit()
+        guard let output = String(data: data, encoding: .utf8) else { return false }
+
+        let batterySection = output.components(separatedBy: "AC Power:").first ?? ""
+        guard let regex = try? NSRegularExpression(pattern: #"(?m)^\s*tcpkeepalive\s+(\d+)"#) else {
+            return false
         }
-        Task { @MainActor in
-            self.isDeepSleepModeActive = false
+        let nsRange = NSRange(batterySection.startIndex..<batterySection.endIndex, in: batterySection)
+        guard let match = regex.firstMatch(in: batterySection, range: nsRange),
+              let valRange = Range(match.range(at: 1), in: batterySection) else {
+            return false
         }
+        return batterySection[valRange] == "0"
     }
 
     /// 🌙 一鍵切換極致深度睡眠模式（關閉/開啟電池下的休眠連網）
     func toggleDeepSleepMode() {
-        let targetValue = isDeepSleepModeActive ? "1" : "0"
-        let script = "do shell script \"pmset -b tcpkeepalive \(targetValue)\" with administrator privileges"
-        let appleScript = NSAppleScript(source: script)
-        var errorDict: NSDictionary?
-        let res = appleScript?.executeAndReturnError(&errorDict)
-        if res != nil && errorDict == nil {
-            checkDeepSleepModeStatus()
-            let title = isDeepSleepModeActive ? "🌙 已啟用極致深度睡眠" : "⚡️ 已恢復預設休眠連網"
-            let msg = isDeepSleepModeActive ?
-                "Mac 在電池模式下闔蓋休眠將不再被網路背景喚醒，整夜耗電降低至 1~2%！" :
-                "已恢復 Apple 預設休眠行為（允許休眠期間背景接收網路與尋找更新）。"
-            Self.postNotification(title: title, body: msg)
-        } else if let err = errorDict?[NSAppleScript.errorMessage] as? String {
-            Self.postNotification(title: "休眠設定失敗", body: err)
+        // 若當前處於極致深睡 (isDeepSleepModeActive == true)，則目標為恢復 tcpkeepalive = true (1)
+        // 若當前未啟用深睡 (isDeepSleepModeActive == false)，則目標為關閉 tcpkeepalive = false (0)
+        let targetKeepAlive = isDeepSleepModeActive
+        Task { @MainActor in
+            let (ok, err) = await HelperClient.shared.setTCPKeepAliveOnBattery(targetKeepAlive)
+            let actualIsDeepSleep = await Task.detached(priority: .userInitiated) {
+                Self.readDeepSleepModeStatusSync()
+            }.value
+            self.isDeepSleepModeActive = actualIsDeepSleep
+            if ok {
+                let title = actualIsDeepSleep ? "🌙 已啟用極致深度睡眠" : "⚡️ 已恢復預設休眠連網"
+                let msg = actualIsDeepSleep ?
+                    "Mac 在電池模式下闔蓋休眠將不再被網路背景喚醒，整夜耗電降低至 1~2%！" :
+                    "已恢復 Apple 預設休眠行為（允許休眠期間背景接收網路與尋找更新）。"
+                Self.postNotification(title: title, body: msg)
+            } else if let err {
+                Self.postNotification(title: "休眠設定失敗", body: err)
+            }
         }
     }
 
@@ -1441,11 +1409,6 @@ final class BatteryModel: ObservableObject {
     }
 
     func setChargeLimit(_ newLimit: Int) {
-        if isAppleSilicon {
-            self.limitMessage = "Apple Silicon 機型無 Intel SMC (BCLM) 限充暫存器，建議使用系統內建最佳化充電。"
-            self.errorMessage = "Apple Silicon 機型不支援 Intel SMC (BCLM) 限充暫存器。"
-            return
-        }
         if newLimit >= 60 {
             userTargetLimit = newLimit
             UserDefaults.standard.set(newLimit, forKey: "userTargetLimit")
@@ -1460,76 +1423,25 @@ final class BatteryModel: ObservableObject {
         isSettingLimit = true
         limitMessage = "正在設定 \(newLimit)% 硬體上限…"
 
-        Task.detached(priority: .userInitiated) {
-            var toolPath: String?
-            if FileManager.default.fileExists(atPath: "/usr/local/bin/smc-battery-tool") {
-                toolPath = "/usr/local/bin/smc-battery-tool"
-            } else if let bundled = Bundle.main.url(forResource: "smc-battery-tool", withExtension: nil)?.path,
-               FileManager.default.fileExists(atPath: bundled) {
-                toolPath = bundled
+        Task { @MainActor in
+            let (success, err) = await HelperClient.shared.setChargeLimit(newLimit)
+            self.isSettingLimit = false
+            if success {
+                self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonRegistered
+                self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonRegistered
+                self.refresh()
+                let msg = newLimit == 100 ? "已解除限制，允許充至 100%（外出模式）" : "已成功設定硬體充電上限為 \(newLimit)%"
+                self.limitMessage = msg
+                Self.postNotification(title: "電池保養設定更新", body: msg)
             } else {
-                let candidates = [
-                    "/Applications/Battery Logger.app/Contents/Resources/smc-battery-tool",
-                    URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/smc-battery-tool").path,
-                    "/tmp/smc_battery_tool_universal",
-                    "/tmp/smc_battery_tool"
-                ]
-                toolPath = candidates.first(where: { FileManager.default.fileExists(atPath: $0) })
-            }
-
-            guard let tool = toolPath else {
-                await MainActor.run {
-                    self.isSettingLimit = false
-                    self.limitMessage = "找不到 smc-battery-tool 輔助工具"
-                    self.errorMessage = "找不到 smc-battery-tool 輔助工具，請確認 App 是否完整安裝。"
-                }
-                return
-            }
-
-            // 1. Try direct execution
-            let direct = Process()
-            direct.executableURL = URL(fileURLWithPath: tool)
-            direct.arguments = ["write", "\(newLimit)"]
-            let pipe = Pipe()
-            direct.standardOutput = pipe
-            direct.standardError = pipe
-            try? direct.run()
-            direct.waitUntilExit()
-
-            var success = direct.terminationStatus == 0
-
-            // 2. If privileges required, prompt via AppleScript
-            if !success {
-                let prompt = newLimit == 100
-                    ? "Battery Logger 想要解除充電限制，充至 100%（外出模式）："
-                    : "Battery Logger 想要設定硬體充電上限為 \(newLimit)%："
-                let script = "do shell script quoted form of \"\(tool)\" & \" write \(newLimit)\" with prompt \"\(prompt)\" with administrator privileges"
-                var errDict: NSDictionary?
-                let res = NSAppleScript(source: script)?.executeAndReturnError(&errDict)
-                success = res != nil && errDict == nil
-            }
-
-            let finalSuccess = success
-            await MainActor.run {
-                self.isSettingLimit = false
-                if finalSuccess {
-                    self.refresh()
-                    let msg = newLimit == 100 ? "已解除限制，允許充至 100%（外出模式）" : "已成功設定硬體充電上限為 \(newLimit)%"
-                    self.limitMessage = msg
-                    Self.postNotification(title: "電池保養設定更新", body: msg)
-                } else {
-                    self.limitMessage = "設定失敗：未授權或硬體不支援"
-                    self.errorMessage = "無法設定充電上限：需要管理員授權以寫入 SMC 暫存器。"
-                }
+                self.limitMessage = "設定失敗：\(err ?? "未授權或硬體不支援")"
+                self.errorMessage = err ?? "無法設定充電上限：請確認已於系統設定允許 Battery Logger 背景項目。"
             }
         }
     }
 
     nonisolated static func postNotification(title: String, body: String) {
-        let escapedTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
-        let escapedBody = body.replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "display notification \"\(escapedBody)\" with title \"\(escapedTitle)\" sound name \"default\""
-        NSAppleScript(source: script)?.executeAndReturnError(nil)
+        BatteryNotificationManager.post(title: title, body: body)
     }
 
     func startRecording() {

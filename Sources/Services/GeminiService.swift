@@ -1,32 +1,91 @@
 import SwiftUI
 import AppKit
 import Foundation
-import UniformTypeIdentifiers
-import ServiceManagement
-import Carbon
-import IOKit.ps
-import WidgetKit
-import UserNotifications
-import AVFoundation
-import EventKit
 
-/// Google Gemini AI integration service for battery diagnosis and interactive assistant.
+// MARK: - Gemini API Codable 結構
+
+private struct GeminiPart: Codable {
+    let text: String
+}
+
+private struct GeminiContent: Codable {
+    let role: String?
+    let parts: [GeminiPart]
+}
+
+private struct GeminiGenerationConfig: Codable {
+    let temperature: Double
+    let maxOutputTokens: Int
+}
+
+private struct GeminiGenerateContentRequest: Codable {
+    let systemInstruction: GeminiContent
+    let contents: [GeminiContent]
+    let generationConfig: GeminiGenerationConfig
+
+    enum CodingKeys: String, CodingKey {
+        case systemInstruction = "system_instruction"
+        case contents
+        case generationConfig
+    }
+}
+
+private struct GeminiCandidate: Codable {
+    let content: GeminiContent?
+}
+
+private struct GeminiGenerateContentResponse: Codable {
+    let candidates: [GeminiCandidate]?
+}
+
+/// Google Gemini AI 電池診斷與互動顧問服務（使用 Keychain 安全儲存與 Header 驗證）
 @MainActor
 final class GeminiService: ObservableObject {
     static let shared = GeminiService()
+
+    static let availableModels: [(id: String, label: String)] = [
+        ("gemini-2.5-flash", "Gemini 2.5 Flash (最新極速推薦)"),
+        ("gemini-2.5-pro", "Gemini 2.5 Pro (深度電化學推理)"),
+        ("gemini-2.0-flash", "Gemini 2.0 Flash (穩定高速)")
+    ]
+    static let defaultModel = "gemini-2.5-flash"
 
     @Published var isQuerying = false
     @Published var lastResponse: String?
     @Published var errorMessage: String?
 
+    private init() {
+        KeychainStore.migrateFromUserDefaultsIfNeeded()
+        let savedModel = UserDefaults.standard.string(forKey: "geminiSelectedModel") ?? Self.defaultModel
+        if savedModel.contains("1.5") || !Self.availableModels.contains(where: { $0.id == savedModel }) {
+            UserDefaults.standard.set(Self.defaultModel, forKey: "geminiSelectedModel")
+        }
+    }
+
     var apiKey: String {
-        get { UserDefaults.standard.string(forKey: "geminiApiKey") ?? "" }
-        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "geminiApiKey") }
+        get {
+            KeychainStore.migrateFromUserDefaultsIfNeeded()
+            return KeychainStore.readKey() ?? ""
+        }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            KeychainStore.saveKey(trimmed)
+            objectWillChange.send()
+        }
     }
 
     var selectedModel: String {
-        get { UserDefaults.standard.string(forKey: "geminiSelectedModel") ?? "gemini-2.0-flash" }
-        set { UserDefaults.standard.set(newValue, forKey: "geminiSelectedModel") }
+        get {
+            let saved = UserDefaults.standard.string(forKey: "geminiSelectedModel") ?? Self.defaultModel
+            if saved.contains("1.5") || saved.isEmpty {
+                return Self.defaultModel
+            }
+            return saved
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "geminiSelectedModel")
+            objectWillChange.send()
+        }
     }
 
     var autoSpeakResponse: Bool {
@@ -75,8 +134,8 @@ final class GeminiService: ObservableObject {
         3. Maintain persona perfectly!
         """
 
-        let model = selectedModel.isEmpty ? "gemini-1.5-flash" : selectedModel
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(key)") else {
+        let model = selectedModel
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
             isQuerying = false
             return "API 網址格式錯誤。"
         }
@@ -84,23 +143,17 @@ final class GeminiService: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
 
-        let requestBody: [String: Any] = [
-            "contents": [
-                [
-                    "role": "user",
-                    "parts": [
-                        ["text": "\(systemPrompt)\n\nUser Question / Command: \(prompt)"]
-                    ]
-                ]
+        let payload = GeminiGenerateContentRequest(
+            systemInstruction: GeminiContent(role: nil, parts: [GeminiPart(text: systemPrompt)]),
+            contents: [
+                GeminiContent(role: "user", parts: [GeminiPart(text: prompt)])
             ],
-            "generationConfig": [
-                "temperature": 0.7,
-                "maxOutputTokens": 600
-            ]
-        ]
+            generationConfig: GeminiGenerationConfig(temperature: 0.7, maxOutputTokens: 600)
+        )
 
-        guard let httpData = try? JSONSerialization.data(withJSONObject: requestBody) else {
+        guard let httpData = try? JSONEncoder().encode(payload) else {
             isQuerying = false
             return "無法序列化請求資料。"
         }
@@ -115,13 +168,8 @@ final class GeminiService: ObservableObject {
                 return "Gemini API 呼叫失敗 (\(httpResp.statusCode))：\(errText.prefix(100))"
             }
 
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let candidates = json["candidates"] as? [[String: Any]],
-                  let firstCandidate = candidates.first,
-                  let content = firstCandidate["content"] as? [String: Any],
-                  let parts = content["parts"] as? [[String: Any]],
-                  let firstPart = parts.first,
-                  let text = firstPart["text"] as? String else {
+            let decoded = try JSONDecoder().decode(GeminiGenerateContentResponse.self, from: data)
+            guard let text = decoded.candidates?.first?.content?.parts.first?.text, !text.isEmpty else {
                 return "無法解析 Gemini 回應內容。"
             }
 

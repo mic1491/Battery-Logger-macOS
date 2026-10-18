@@ -153,7 +153,7 @@ struct PreferencesSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("目前版本：v2.0.1 (Build 51) · \(model.isAppleSilicon ? "Apple Silicon (ARM64)" : "Intel (x86_64)")")
+                        Text("目前版本：\(AppVersion.display) · \(model.isAppleSilicon ? "Apple Silicon (ARM64)" : "Intel (x86_64)")")
                             .font(.subheadline.bold())
                         if let msg = UpdateChecker.shared.statusMessage {
                             Text(msg)
@@ -344,9 +344,9 @@ struct PreferencesSheet: View {
                         get: { GeminiService.shared.selectedModel },
                         set: { GeminiService.shared.selectedModel = $0 }
                     )) {
-                        Text("Gemini 2.0 Flash (最新主流推薦)").tag("gemini-2.0-flash")
-                        Text("Gemini 1.5 Pro (深度電化學推理)").tag("gemini-1.5-pro")
-                        Text("Gemini 1.5 Flash (經典極速)").tag("gemini-1.5-flash")
+                        ForEach(GeminiService.availableModels, id: \.id) { item in
+                            Text(item.label).tag(item.id)
+                        }
                     }
                     .pickerStyle(.menu)
                 }
@@ -356,7 +356,7 @@ struct PreferencesSheet: View {
                     set: { GeminiService.shared.autoSpeakResponse = $0 }
                 ))
 
-                Text("• 零費用門檻：Google 提供個人開發者免費 API 呼叫額度。\n• 智慧大腦連動：啟用後，桌面精靈泡泡可自由提問，主畫面亦能一鍵生成全方位電化學體檢報告。")
+                Text("• 零費用門檻：Google 提供個人開發者免費 API 呼叫額度（金鑰以 macOS Keychain 硬體級加密儲存）。\n• 智慧大腦連動：啟用後，桌面精靈泡泡可自由提問，主畫面亦能一鍵生成全方位電化學體檢報告。")
                     .font(.caption2)
                     .foregroundStyle(Color.secondary)
             }
@@ -473,57 +473,27 @@ struct PreferencesSheet: View {
             .padding(4)
         }
 
-        // 🛡️ 開機登入前 SMC 守護 (FileVault 保障)
-        GroupBox("🛡️ 開機登入前 SMC 守護 (FileVault 保障)") {
+        // 🛡️ 開機登入前 SMC 守護 & 免密碼 XPC 特權服務 (SMAppService)
+        GroupBox("🛡️ 開機登入前 SMC 守護與免密碼 XPC 服務 (SMAppService)") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("全天候 SMC 底層守護進程 (LaunchDaemon)")
+                        Text("Apple 原生 SMAppService + NSXPCConnection 安全特權服務")
                             .font(.subheadline.bold())
-                        Text(model.isLaunchDaemonInstalled ? "✅ 守護已安裝：重開機停留在登入密碼畫面時，依然自動維持 \(model.userTargetLimit)% 充電上限。" : "尚未安裝：開機卡在 FileVault 畫面未進入桌面時可能充過 \(model.userTargetLimit)%。")
+                        Text(model.isLaunchDaemonInstalled ? "✅ 已啟用：重開機停留在 FileVault 登入畫面時自動維持 \(model.userTargetLimit)% 上限，且所有充電上限、航行滑行與極致深睡切換皆透過 XPC 靜默完成！" : "尚未啟用：啟用後將由 macOS 系統安全託管背景服務，免除重複輸入密碼。")
                             .font(.caption2)
                             .foregroundStyle(model.isLaunchDaemonInstalled ? Color.green : Color.secondary)
                     }
                     Spacer()
                     if model.isLaunchDaemonInstalled {
-                        Button("解除安裝") {
+                        Button("解除服務") {
                             model.uninstallLaunchDaemonHelper()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     } else {
-                        Button("安裝守護進程") {
+                        Button("一鍵啟用 XPC 守護") {
                             model.installLaunchDaemonHelper()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                }
-            }
-            .padding(4)
-        }
-
-        // 🔑 免輸入密碼特權 Helper (SUID 靜默授權)
-        GroupBox("🔑 免輸入密碼特權 Helper (SUID 靜默授權)") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("全自動靜默切換輔助工具 (/usr/local/bin/smc-battery-tool)")
-                            .font(.subheadline.bold())
-                        Text(model.isPrivilegedHelperInstalled ? "✅ 已安裝特權工具：所有充電上限切換、航行滑行與底座模式皆靜默完成，不再跳出 macOS 密碼框！" : "尚未安裝：每次背景調節時若遇權限不足可能彈出密碼授權。")
-                            .font(.caption2)
-                            .foregroundStyle(model.isPrivilegedHelperInstalled ? Color.green : Color.secondary)
-                    }
-                    Spacer()
-                    if model.isPrivilegedHelperInstalled {
-                        Button("解除安裝") {
-                            model.uninstallPrivilegedHelper()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    } else {
-                        Button("一鍵安裝免密碼 Helper") {
-                            model.installPrivilegedHelper()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)

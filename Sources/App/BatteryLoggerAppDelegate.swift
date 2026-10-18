@@ -39,6 +39,7 @@ final class BatteryLoggerAppDelegate: NSObject, NSApplicationDelegate, NSWindowD
                 self.updateDockStatus()
             }
         }
+        BatteryNotificationManager.shared.configure()
         UpdateChecker.shared.checkForUpdates(silent: true)
     }
 

@@ -35,7 +35,7 @@ final class UpdateChecker: ObservableObject {
     @Published var isChecking: Bool = false
     @Published var statusMessage: String? = nil
 
-    let currentVersion = "v2.0.1"
+    var currentVersion: String { AppVersion.tag }
 
     func checkForUpdates(silent: Bool = true) {
         guard !isChecking else { return }
@@ -62,10 +62,8 @@ final class UpdateChecker: ObservableObject {
                 }
 
                 let remoteTag = release.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
-                let cleanRemote = remoteTag.replacingOccurrences(of: "v", with: "")
-                let cleanCurrent = self.currentVersion.replacingOccurrences(of: "v", with: "")
 
-                if cleanRemote.compare(cleanCurrent, options: .numeric) == .orderedDescending {
+                if AppVersion.isNewer(remote: remoteTag, than: AppVersion.short) {
                     self.latestVersion = remoteTag
                     self.releaseURL = URL(string: release.htmlUrl)
                     self.hasUpdate = true
