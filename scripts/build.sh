@@ -51,14 +51,22 @@ HELPER_SOURCES=(
   "Sources/Helper/main.swift"
   "Sources/Services/BatteryHelperProtocol.swift"
   "Sources/Services/SMCBridge.swift"
-  "Sources/Models/AppVersion.swift"
+  "Sources/Core/Models/AppVersion.swift"
 )
 xcrun swiftc "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx13.0 -framework Foundation -framework IOKit "${HELPER_SOURCES[@]}" "$BUILD_CACHE/x86_64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLoggerHelper-x86_64"
 xcrun swiftc "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx13.0 -framework Foundation -framework IOKit "${HELPER_SOURCES[@]}" "$BUILD_CACHE/arm64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLoggerHelper-arm64"
 lipo -create "$BUILD_CACHE/BatteryLoggerHelper-x86_64" "$BUILD_CACHE/BatteryLoggerHelper-arm64" -output "$BUILD_CACHE/BatteryLoggerHelper"
 
 echo "3/4 Compiling main application (BatteryLogger)..."
-SWIFT_SOURCES=(Sources/App/*.swift Sources/Models/*.swift Sources/Services/*.swift Sources/Views/**/*.swift)
+rm -f "Sources/Models/AppVersion.swift"
+SWIFT_SOURCES=(
+  Sources/App/*.swift
+  Sources/Core/**/*.swift
+  Sources/State/*.swift
+  Sources/Models/*.swift
+  Sources/Services/**/*.swift
+  Sources/Views/**/*.swift
+)
 xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/x86_64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-x86_64"
 xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx13.0 -framework SwiftUI -framework AppKit -framework ServiceManagement -framework Security -framework IOKit -framework IOBluetooth -framework Carbon -framework WidgetKit -framework UserNotifications -framework AVFoundation -framework EventKit "${SWIFT_SOURCES[@]}" "$BUILD_CACHE/arm64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLogger-arm64"
 lipo -create "$BUILD_CACHE/BatteryLogger-x86_64" "$BUILD_CACHE/BatteryLogger-arm64" -output "$BUILD_CACHE/BatteryLogger"
