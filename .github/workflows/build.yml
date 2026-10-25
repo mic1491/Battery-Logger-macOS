@@ -1,11 +1,18 @@
 name: Build & Verify Battery Logger
 
+# push / PR / tag 只做測試、建置與打包；發布 GitHub Release 必須由 Matt 手動觸發並勾選 publish
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "建立 GitHub Release（僅在 Matt 明確授權時勾選）"
+        type: boolean
+        default: false
 
 jobs:
   build-and-test:
@@ -22,6 +29,13 @@ jobs:
           test -n "$VERSION"
           test -n "$BUILD_NUM"
 
+      - name: Enforce Source Line Limits
+        run: |
+          OVER=$(find Sources -name '*.swift' -exec wc -l {} + | awk '$2 != "total" && $1 > 500')
+          test -z "$OVER" || { echo "超過 500 行：$OVER"; exit 1; }
+          test "$(wc -l < Sources/Models/BatteryModel.swift)" -lt 300
+          ! grep -rlE '^import (SwiftUI|AppKit)' Sources/Core
+
       - name: Run Core Unit Tests
         run: swift test
 
@@ -33,19 +47,10 @@ jobs:
 
       - name: Source Code Privacy Guard
         run: |
-          echo "Verifying DMG artifact does not contain source code..."
           VERSION="$(tr -d '[:space:]' < VERSION)"
-          DMG_FILE="Battery_Logger_macOS_v${VERSION}.dmg"
-          test -f "$DMG_FILE"
-          
-          # Verify public staging directory guard if outputs repo is cloned
-          if [ -d "../outputs" ]; then
-            LEAKED=$(find ../outputs -type f \( -name "*.swift" -o -name "*.c" -o -name "*.h" -o -name "*.command" -o -name "*.yml" \))
-            if [ -n "$LEAKED" ]; then
-              echo "CRITICAL ERROR: Source files found in public repo: $LEAKED"
-              exit 1
-            fi
-          fi
+          test -f "Battery_Logger_macOS_v${VERSION}.dmg"
+          LEAKED=$(find "Battery Logger.app" -type f \( -name '*.swift' -o -name '*.c' -o -name '*.h' -o -name '*.py' -o -name '*.sh' -o -name '*.command' -o -name '*.yml' \))
+          test -z "$LEAKED" || { echo "App 套件內含原始碼：$LEAKED"; exit 1; }
           echo "Privacy guard passed."
 
       - name: Upload DMG Artifact
@@ -54,3 +59,22 @@ jobs:
           name: Battery-Logger-macOS-DMG
           path: Battery_Logger_macOS_*.dmg
           if-no-files-found: error
+
+  publish-release:
+    needs: build-and-test
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download DMG Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Battery-Logger-macOS-DMG
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Battery_Logger_macOS_v*.dmg
+          draft: false
+          prerelease: false

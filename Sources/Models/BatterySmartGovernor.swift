@@ -3,27 +3,81 @@ import Foundation
 import SwiftUI
 
 extension BatteryModel {
+    /// 各模式只更新自身狀態旗標，最後統一交由 ChargeIntentArbiter 仲裁並寫入硬體
     func applySmartGovernor(snapshot: BatterySnapshot) {
-        guard smartAutoPilot else { return }
         let isAC = snapshot.externalPower == true
         let temp = snapshot.temperature ?? 25.0
-        let currentLimit = userTargetLimit
 
-        // 1. Unplug detection: If user enabled Boost Mode (100%) and unplugged, auto-reset to 85%
+        // 1. Unplug detection: 外出衝刺拔線後回到使用者原本的上限
         if let lastAC = lastObservedOnAC {
             if lastAC == true && isAC == false && boostModeActive {
                 boostModeActive = false
-                smartStatusTip = "偵測到已拔除充電器出門，下次連接將自動恢復 85% 最佳保養。"
+                smartStatusTip = "偵測到已拔除充電器出門，下次連接將自動恢復 \(userTargetLimit)% 最佳保養。"
                 Self.postNotification(
                     title: "已退出外出衝刺模式",
-                    body: "偵測到電源線已拔除，下次充電將自動回到 85% 保養上限。"
+                    body: "偵測到電源線已拔除，下次充電將自動回到 \(userTargetLimit)% 保養上限。"
                 )
-                setChargeLimit(85)
             }
         }
         lastObservedOnAC = isAC
 
-        // 2. Thermal Safeguard (P2-3: Configurable threshold with automatic pause & 3°C hysteresis resume)
+        // 2. Thermal Safeguard：安全功能，不受智慧自動駕駛開關影響
+        applyThermalSafeguard(isAC: isAC, temp: temp)
+
+        // 3. Discharge on AC 完成偵測（手動功能，不受自動駕駛開關影響）
+        if isDischargeOnACActive && isAC {
+            let target = userTargetLimit
+            if let pct = snapshot.percent, pct <= target {
+                isDischargeOnACActive = false
+                smartStatusTip = "主動放電完成：電量已降至 \(target)% 上限，切回外接電源旁路保護！"
+                Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
+                Self.postNotification(title: "主動放電完成", body: "電量已降至 \(target)%，系統恢復外接電源旁路。")
+            }
+        }
+
+        if smartAutoPilot {
+            applyAutoPilotModes(snapshot: snapshot, isAC: isAC)
+        } else {
+            isSailingPaused = false
+            isDockModeEngaged = false
+        }
+        applyChargeIntent()
+    }
+
+    var chargeModeState: ChargeModeState {
+        ChargeModeState(
+            userLimit: userTargetLimit,
+            thermalPauseActive: thermalThrottleActive,
+            dischargeActive: isDischargeOnACActive,
+            boostActive: boostModeActive,
+            sailingPaused: isSailingPaused,
+            sailingLowerBound: max(60, userTargetLimit - sailingBuffer),
+            dockModeEngaged: isDockModeEngaged
+        )
+    }
+
+    /// 唯一寫入硬體上限與暫停狀態的入口；寫入失敗或仍在進行中時，下次評估自動重試
+    func applyChargeIntent(force: Bool = false) {
+        let intent = ChargeIntentArbiter.resolve(chargeModeState)
+        let applied = force ? nil : appliedChargeIntent
+        if applied?.pauseCharging != intent.pauseCharging {
+            let pause = intent.pauseCharging
+            Task { @MainActor in
+                if !(await HelperClient.shared.setChargingInhibited(pause)).success { self.appliedChargeIntent = nil }
+            }
+        } else if intent.pauseCharging {
+            Task { await HelperClient.shared.renewChargingHoldIfNeeded() }
+        }
+        var appliedLimit = applied?.effectiveLimit ?? -1
+        if appliedLimit != intent.effectiveLimit && !isSettingLimit {
+            // 只有在已知狀態下改變上限才通知；首次套用、強制重新套用與失敗後重試皆靜默
+            writeSMCHardwareLimit(intent.effectiveLimit, notify: (applied?.effectiveLimit ?? -1) >= 0)
+            appliedLimit = intent.effectiveLimit
+        }
+        appliedChargeIntent = ChargeIntent(effectiveLimit: appliedLimit, pauseCharging: intent.pauseCharging, reason: intent.reason)
+    }
+
+    private func applyThermalSafeguard(isAC: Bool, temp: Double) {
         let threshold = thermalProtectThresholdC
         let resumeTemp = threshold - 3.0
         if isAC && temp >= threshold && !thermalThrottleActive {
@@ -36,21 +90,15 @@ extension BatteryModel {
                     title: "🌡️ 高溫熱防護：自動暫停充電",
                     body: String(format: "電池溫度達 %.1f°C（門檻 %.1f°C），已暫停充電防止高溫高壓電解液產氣膨脹，降溫至 %.1f°C 將自動復充。", temp, threshold, resumeTemp)
                 )
-                Task { _ = await HelperClient.shared.setChargingInhibited(true) }
-                if currentLimit > 80 {
-                    writeSMCHardwareLimit(80)
-                }
             }
         } else if temp <= resumeTemp && thermalThrottleActive {
             thermalThrottleActive = false
             smartStatusTip = String(format: "✅ 電池已降溫至 %.1f°C，自動恢復 %d%% 溫和充電。", temp, userTargetLimit)
-            Task { _ = await HelperClient.shared.setChargingInhibited(false) }
-            writeSMCHardwareLimit(userTargetLimit)
-        } else if thermalThrottleActive {
-            Task { await HelperClient.shared.renewChargingHoldIfNeeded() }
         }
+    }
 
-        // 3. Sailing Mode
+    private func applyAutoPilotModes(snapshot: BatterySnapshot, isAC: Bool) {
+        // 4. Sailing Mode
         if sailingModeEnabled && isAC && !boostModeActive && !isDischargeOnACActive {
             let target = userTargetLimit
             let lowerBound = max(60, target - sailingBuffer)
@@ -58,44 +106,29 @@ extension BatteryModel {
                 if pct >= target && !isSailingPaused {
                     isSailingPaused = true
                     smartStatusTip = "航行保護中：已達 \(target)% 上限，允許自然滑行至 \(lowerBound)% 以免微循環磨損。"
-                    writeSMCHardwareLimit(lowerBound)
                     triggerSmartPlug(turnOff: true)
                 } else if pct <= lowerBound && isSailingPaused {
                     isSailingPaused = false
                     smartStatusTip = "航行結束：電量已降至 \(lowerBound)%，恢復 \(target)% 溫和充電。"
-                    writeSMCHardwareLimit(target)
                     triggerSmartPlug(turnOff: false)
                 }
             }
         } else if !sailingModeEnabled && isSailingPaused {
             isSailingPaused = false
-            writeSMCHardwareLimit(userTargetLimit)
-        }
-
-        // 4. Discharge on AC
-        if isDischargeOnACActive && isAC {
-            let target = userTargetLimit
-            if let pct = snapshot.percent, pct <= target {
-                isDischargeOnACActive = false
-                smartStatusTip = "主動放電完成：電量已降至 \(target)% 上限，切回外接電源旁路保護！"
-                Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
-                writeSMCHardwareLimit(target)
-                Self.postNotification(title: "主動放電完成", body: "電量已降至 \(target)%，系統恢復外接電源旁路。")
-            }
         }
 
         // 5. Dock Mode
         if dockModeEnabled && isAC && !boostModeActive && !isDischargeOnACActive && !isSailingPaused {
             let isMultiScreen = NSScreen.screens.count > 1
-            if isMultiScreen && !isDockModeEngaged && userTargetLimit > 75 {
+            if isMultiScreen && !isDockModeEngaged && userTargetLimit > ChargeIntentArbiter.dockLimit {
                 isDockModeEngaged = true
                 smartStatusTip = "桌面底座模式：偵測到外接顯示器，自動以 75% 甜蜜點供電防範高溫。"
-                writeSMCHardwareLimit(75)
             } else if !isMultiScreen && isDockModeEngaged {
                 isDockModeEngaged = false
                 smartStatusTip = "已拔除外接顯示器，恢復 \(userTargetLimit)% 最佳保養。"
-                writeSMCHardwareLimit(userTargetLimit)
             }
+        } else if !dockModeEnabled && isDockModeEngaged {
+            isDockModeEngaged = false
         }
 
         // 6. Scheduled Departure
@@ -188,7 +221,7 @@ extension BatteryModel {
         if isDischargeOnACActive {
             isDischargeOnACActive = false
             Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
-            writeSMCHardwareLimit(userTargetLimit)
+            applyChargeIntent()
             limitMessage = "已取消主動放電模式"
         } else {
             guard snapshot.externalPower == true, let pct = snapshot.percent, pct > userTargetLimit else {
@@ -198,7 +231,7 @@ extension BatteryModel {
             isDischargeOnACActive = true
             smartStatusTip = "主動放電中：正在將電量降至 \(userTargetLimit)%…"
             Task { _ = await HelperClient.shared.setForceDischargeOnAC(true) }
-            writeSMCHardwareLimit(userTargetLimit)
+            applyChargeIntent()
         }
     }
 
@@ -238,13 +271,12 @@ extension BatteryModel {
     }
 
     func installLaunchDaemonHelper() {
-        let targetVal = userTargetLimit
         let (success, err) = HelperClient.shared.installOrRegisterDaemon()
         if success {
             isLaunchDaemonInstalled = true
             isPrivilegedHelperInstalled = true
-            Task { _ = await HelperClient.shared.setChargeLimit(targetVal) }
-            Self.postNotification(title: "開機守護與 XPC 服務已啟用", body: "系統已註冊 SMAppService 守護服務，即使重開機停留在登入畫面亦會自動維持 \(targetVal)% 充電上限！")
+            applyChargeIntent(force: true)
+            Self.postNotification(title: "開機守護與 XPC 服務已啟用", body: "系統已註冊 SMAppService 守護服務，即使重開機停留在登入畫面亦會自動維持 \(userTargetLimit)% 充電上限！")
         } else {
             errorMessage = err ?? "註冊 SMAppService 守護服務失敗"
         }
@@ -332,23 +364,29 @@ extension BatteryModel {
         }
     }
 
+    /// 外出衝刺為暫時覆寫，不修改使用者設定的上限；拔線或重新設定上限時自動結束
     func activateBoostMode() {
         boostModeActive = true
-        smartStatusTip = "外出衝刺模式中：本次將充至 100%，出門拔掉充電線後會自動回歸 85% 保養。"
-        setChargeLimit(100)
+        smartStatusTip = "外出衝刺模式中：本次將充至 100%，出門拔掉充電線後會自動回歸 \(userTargetLimit)% 保養。"
+        applyChargeIntent()
     }
 
+    /// 使用者手動設定上限：取消衝刺、航行與主動放電等暫時狀態，再交由仲裁器套用
     func setChargeLimit(_ newLimit: Int) {
-        if newLimit >= 60 {
-            userTargetLimit = newLimit
-            SettingsStore.userTargetLimit = newLimit
-            isSailingPaused = false
+        let limit = ChargeIntentArbiter.clamp(newLimit)
+        userTargetLimit = limit
+        SettingsStore.userTargetLimit = limit
+        isSailingPaused = false
+        if limit < 100 { boostModeActive = false }
+        if isDischargeOnACActive {
             isDischargeOnACActive = false
+            Task { _ = await HelperClient.shared.setForceDischargeOnAC(false) }
         }
-        writeSMCHardwareLimit(newLimit)
+        applyChargeIntent()
     }
 
-    func writeSMCHardwareLimit(_ newLimit: Int) {
+    /// notify = false 用於啟動 / 喚醒重新套用與失敗重試，不發通知也不跳錯誤
+    func writeSMCHardwareLimit(_ newLimit: Int, notify: Bool = true) {
         guard !isSettingLimit else { return }
         isSettingLimit = true
         limitMessage = "正在設定 \(newLimit)% 硬體上限…"
@@ -362,10 +400,11 @@ extension BatteryModel {
                 self.refresh()
                 let msg = newLimit == 100 ? "已解除限制，允許充至 100%（外出模式）" : "已成功設定硬體充電上限為 \(newLimit)%"
                 self.limitMessage = msg
-                Self.postNotification(title: "電池保養設定更新", body: msg)
+                if notify { Self.postNotification(title: "電池保養設定更新", body: msg) }
             } else {
                 self.limitMessage = "設定失敗：\(err ?? "未授權或硬體不支援")"
-                self.errorMessage = err ?? "無法設定充電上限：請確認已於系統設定允許 Battery Logger 背景項目。"
+                self.appliedChargeIntent = nil
+                if notify { self.errorMessage = err ?? "無法設定充電上限：請確認已於系統設定允許 Battery Logger 背景項目。" }
             }
         }
     }

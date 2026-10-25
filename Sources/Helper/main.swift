@@ -1,6 +1,7 @@
 import Foundation
 import IOKit
 import IOKit.ps
+import IOKit.pwr_mgt
 import Security
 
 final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelperProtocol {
@@ -9,11 +10,14 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
     private var iopsRunLoopSource: CFRunLoopSource?
     private var sigtermSource: DispatchSourceSignal?
     private var sigintSource: DispatchSourceSignal?
+    private var sleepObserver: SystemSleepObserver?
+    private var scheduledWakeDate: Date?
 
     override init() {
         super.init()
         applyPersistedStateOnLaunch()
         startClosedLoopMonitor()
+        startSleepObserver()
         setupSignalHandlers()
     }
 
@@ -84,17 +88,72 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
     }
 
     private func readCurrentBatteryPercent() -> Int? {
+        readPowerSource().percent
+    }
+
+    private func readPowerSource() -> (percent: Int?, onAC: Bool) {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
-            return nil
+            return (nil, false)
         }
         for ps in list {
             if let desc = IOPSGetPowerSourceDescription(snapshot, ps)?.takeUnretainedValue() as? [String: Any],
                let cur = desc[kIOPSCurrentCapacityKey as String] as? Int {
-                return cur
+                let onAC = (desc[kIOPSPowerSourceStateKey as String] as? String) == kIOPSACPowerValue
+                return (cur, onAC)
             }
         }
-        return nil
+        return (nil, false)
+    }
+
+    // MARK: - Sleep Overcharge Guard（軟體閉迴路在睡眠中不會執行）
+
+    private func startSleepObserver() {
+        sleepObserver = SystemSleepObserver(
+            onWillSleep: { [weak self] in
+                self?.stateQueue.sync { self?.prepareForSleepOnStateQueue() }
+            },
+            onDidWake: { [weak self] in
+                self?.stateQueue.async {
+                    self?.cancelScheduledWakeOnStateQueue()
+                    self?.enforceClosedLoopOnStateQueue()
+                }
+            }
+        )
+    }
+
+    /// 入睡前：暫停主動放電（需 App 監控），並在仍低於上限充電時排程喚醒檢查，避免睡眠中一路充到 100%
+    private func prepareForSleepOnStateQueue() {
+        cancelScheduledWakeOnStateQueue()
+        var st = loadState()
+        if st.adapterDisabled == true, BatteryLoggerSetAdapterDisabled(0) == 1 {
+            st.adapterDisabled = false
+            st.updatedAt = Date()
+            saveState(st)
+        }
+        _ = enforceClosedLoopOnStateQueue()
+
+        st = loadState()
+        var bclmVal: Int32 = 0
+        let power = readPowerSource()
+        guard let delay = ChargeSafetyPolicy.sleepWakeCheckDelay(
+            currentPercent: power.percent,
+            chargeLimit: st.chargeLimit,
+            onAC: power.onAC,
+            chargingInhibited: st.chargingInhibited ?? false,
+            closedLoopEnabled: BatteryLoggerReadChargeLimit(&bclmVal) != 1
+        ) else { return }
+
+        let wakeDate = Date().addingTimeInterval(delay)
+        if IOPMSchedulePowerEvent(wakeDate as CFDate, BatteryHelperConstants.machServiceName as CFString, kIOPMAutoWake as CFString) == kIOReturnSuccess {
+            scheduledWakeDate = wakeDate
+        }
+    }
+
+    private func cancelScheduledWakeOnStateQueue() {
+        guard let date = scheduledWakeDate else { return }
+        _ = IOPMCancelScheduledPowerEvent(date as CFDate, BatteryHelperConstants.machServiceName as CFString, kIOPMAutoWake as CFString)
+        scheduledWakeDate = nil
     }
 
     /// 在 stateQueue 中執行充電安全評估：

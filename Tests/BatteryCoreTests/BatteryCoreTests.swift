@@ -200,6 +200,53 @@ struct BatteryCoreTests {
         ).inhibitCharging)
     }
 
+    @Test("Charge Intent Arbiter Priority")
+    func testChargeIntentArbiterPriority() {
+        let resolve = ChargeIntentArbiter.resolve
+
+        // 只有使用者上限
+        #expect(resolve(.init(userLimit: 80)) == .init(effectiveLimit: 80, pauseCharging: false, reason: .user))
+        // 外出衝刺暫時覆寫為 100%，但不改變使用者上限本身
+        #expect(resolve(.init(userLimit: 80, boostActive: true)).effectiveLimit == 100)
+        // 高溫保護凌駕所有模式（含外出衝刺），並把上限壓到 80%
+        let hot = resolve(.init(userLimit: 90, thermalPauseActive: true, dischargeActive: true, boostActive: true, sailingPaused: true, dockModeEngaged: true))
+        #expect(hot == .init(effectiveLimit: 80, pauseCharging: true, reason: .thermal))
+        #expect(resolve(.init(userLimit: 70, thermalPauseActive: true)).effectiveLimit == 70)
+        // 主動放電優先於外出衝刺：目標回到使用者上限
+        #expect(resolve(.init(userLimit: 80, dischargeActive: true, boostActive: true)) == .init(effectiveLimit: 80, pauseCharging: false, reason: .discharge))
+        // 航行滑行 > 桌面底座
+        #expect(resolve(.init(userLimit: 85, sailingPaused: true, sailingLowerBound: 70, dockModeEngaged: true)) == .init(effectiveLimit: 70, pauseCharging: false, reason: .sailing))
+        // 桌面底座只在使用者上限高於 75% 時降低
+        #expect(resolve(.init(userLimit: 90, dockModeEngaged: true)) == .init(effectiveLimit: 75, pauseCharging: false, reason: .dock))
+        #expect(resolve(.init(userLimit: 70, dockModeEngaged: true)).reason == .user)
+        // 上限一律夾在 50...100
+        #expect(resolve(.init(userLimit: 10)).effectiveLimit == 50)
+        #expect(resolve(.init(userLimit: 150)).effectiveLimit == 100)
+        // 只有高溫保護會暫停充電
+        for state in [ChargeModeState(userLimit: 80, boostActive: true), .init(userLimit: 80, sailingPaused: true), .init(userLimit: 80, dischargeActive: true)] {
+            #expect(!resolve(state).pauseCharging)
+        }
+    }
+
+    @Test("Sleep Overcharge Wake Check Scheduling")
+    func testSleepWakeCheckDelay() {
+        func delay(_ pct: Int?, limit: Int = 80, onAC: Bool = true, inhibited: Bool = false, closedLoop: Bool = true) -> TimeInterval? {
+            ChargeSafetyPolicy.sleepWakeCheckDelay(currentPercent: pct, chargeLimit: limit, onAC: onAC, chargingInhibited: inhibited, closedLoopEnabled: closedLoop)
+        }
+        // 低於上限且正在充電 → 依最快 1.5%/分鐘估算抵達上限的時間（50→80% = 20 分鐘）
+        #expect(abs((delay(50) ?? 0) - 20 * 60) < 0.001)
+        // 距離上限很近 → 至少 3 分鐘；距離很遠 → 至多 60 分鐘後再檢查
+        #expect(delay(79) == ChargeSafetyPolicy.sleepMinCheckInterval)
+        #expect(delay(5, limit: 100 - 1) == ChargeSafetyPolicy.sleepMaxCheckInterval)
+        // 不需要排程：已達上限、已暫停充電、未接電源、上限 100%、BCLM 硬體限充、電量讀取失敗
+        #expect(delay(80) == nil)
+        #expect(delay(50, inhibited: true) == nil)
+        #expect(delay(50, onAC: false) == nil)
+        #expect(delay(50, limit: 100) == nil)
+        #expect(delay(50, closedLoop: false) == nil)
+        #expect(delay(nil) == nil)
+    }
+
     @Test("Charge Hold Lease Expiry")
     func testChargeHoldLeaseExpiry() {
         let now = Date()

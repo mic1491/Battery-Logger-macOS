@@ -117,6 +117,7 @@ final class BatteryModel: ObservableObject {
     var lastNotifiedPct: Int?
     var lastObservedOnAC: Bool?
     var lastThermalThrottleTime: Date?
+    var appliedChargeIntent: ChargeIntent?
     var notifiedIPhoneThresholds: Set<Int> = []
     var sleepStartTime: Date?
     var sleepStartPct: Int?
@@ -176,7 +177,7 @@ final class BatteryModel: ObservableObject {
             await HelperClient.shared.migrateLegacyPrivilegedArtifactsIfNeeded()
             self.isLaunchDaemonInstalled = HelperClient.shared.isDaemonEnabled
             self.isPrivilegedHelperInstalled = HelperClient.shared.isDaemonEnabled
-            if (self.snapshot.chargeLimit ?? 100) < 70 { self.setChargeLimit(self.userTargetLimit) }
+            self.applyChargeIntent(force: true)
         }
         checkCalendarOutings()
         setupObserversAndTimers()
@@ -237,8 +238,8 @@ final class BatteryModel: ObservableObject {
     }
 
     func reassertChargeLimitOnWake() {
-        guard userTargetLimit < 100 else { return }
-        setChargeLimit(userTargetLimit)
+        applyChargeIntent(force: true)
+        if isDischargeOnACActive { Task { _ = await HelperClient.shared.setForceDischargeOnAC(true) } } // Helper 入睡時會暫停放電
     }
 
     func refresh() {

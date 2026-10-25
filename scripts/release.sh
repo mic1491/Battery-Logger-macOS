@@ -52,21 +52,7 @@ echo "DMG 產物大小: $DMG_SIZE 位元組"
 
 # 4. 強制原始碼防外洩檢查 (Critical Source Code Privacy Guard)
 echo "\n[4/5] 執行公開發布資料庫原始碼防外洩檢查..."
-if [ -d "$PUBLIC_REPO" ]; then
-    echo "正在檢查公開倉儲目錄: $PUBLIC_REPO"
-    LEAKED_FILES=$(find "$PUBLIC_REPO" -type f \( -name "*.swift" -o -name "*.c" -o -name "*.h" -o -name "*.command" -o -name "*.yml" -o -name "*.yaml" \) 2>/dev/null || true)
-    if [ -n "$LEAKED_FILES" ]; then
-        echo "=========================================================="
-        echo "🚨 嚴重安全性警報：偵測到公開目錄含有原始碼檔案！"
-        echo "$LEAKED_FILES"
-        echo "已立即中止發布流程。請務必清理公開目錄後重試。"
-        echo "=========================================================="
-        exit 1
-    fi
-    echo "✅ 公開目錄安全檢查通過：未含有任何原始碼檔案。"
-else
-    echo "ℹ️ 公開倉儲目錄不存在，跳過外部檢查。"
-fi
+./scripts/check_public_leak.sh "$PUBLIC_REPO"
 
 # 5. 更新 appcast.xml 條目
 echo "\n[5/5] 同步更新 appcast.xml 發布資訊..."

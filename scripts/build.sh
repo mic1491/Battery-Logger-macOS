@@ -44,12 +44,13 @@ mkdir -p "$BUILD_CACHE/x86_64/modules" "$BUILD_CACHE/arm64/modules"
 trap 'rm -rf "$BUILD_CACHE"' EXIT INT TERM
 
 echo "1/4 Compiling C SMC bridge (Universal x86_64 + arm64)..."
-xcrun clang -O2 -arch x86_64 -mmacosx-version-min=13.0 -c "SMCTemperature.c" -o "$BUILD_CACHE/x86_64/SMCTemperature.o"
-xcrun clang -O2 -arch arm64 -mmacosx-version-min=13.0 -c "SMCTemperature.c" -o "$BUILD_CACHE/arm64/SMCTemperature.o"
+xcrun clang -O2 -arch x86_64 -mmacosx-version-min=13.0 -c "Sources/CBridge/SMCTemperature.c" -o "$BUILD_CACHE/x86_64/SMCTemperature.o"
+xcrun clang -O2 -arch arm64 -mmacosx-version-min=13.0 -c "Sources/CBridge/SMCTemperature.c" -o "$BUILD_CACHE/arm64/SMCTemperature.o"
 
 echo "2/4 Compiling XPC Privileged Helper (BatteryLoggerHelper)..."
 HELPER_SOURCES=(
   "Sources/Helper/main.swift"
+  "Sources/Helper/SystemSleepObserver.swift"
   "Sources/Services/BatteryHelperProtocol.swift"
   "Sources/Services/SMCBridge.swift"
   "Sources/Core/Models/AppVersion.swift"
@@ -60,7 +61,6 @@ xcrun swiftc "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target a
 lipo -create "$BUILD_CACHE/BatteryLoggerHelper-x86_64" "$BUILD_CACHE/BatteryLoggerHelper-arm64" -output "$BUILD_CACHE/BatteryLoggerHelper"
 
 echo "3/4 Compiling main application (BatteryLogger)..."
-rm -f "Sources/Models/AppVersion.swift"
 SWIFT_SOURCES=(
   Sources/App/*.swift
   Sources/Core/**/*.swift
@@ -74,8 +74,8 @@ xcrun swiftc -parse-as-library "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACH
 lipo -create "$BUILD_CACHE/BatteryLogger-x86_64" "$BUILD_CACHE/BatteryLogger-arm64" -output "$BUILD_CACHE/BatteryLogger"
 
 echo "4/4 Compiling WidgetKit extension (BatteryLoggerWidget)..."
-xcrun swiftc -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx14.0 -framework SwiftUI -framework WidgetKit -framework Charts -framework IOKit "BatteryLoggerWidget.swift" -o "$BUILD_CACHE/BatteryLoggerWidget-x86_64"
-xcrun swiftc -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx14.0 -framework SwiftUI -framework WidgetKit -framework Charts -framework IOKit "BatteryLoggerWidget.swift" -o "$BUILD_CACHE/BatteryLoggerWidget-arm64"
+xcrun swiftc -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx14.0 -framework SwiftUI -framework WidgetKit -framework Charts -framework IOKit "Sources/Widget/BatteryLoggerWidget.swift" -o "$BUILD_CACHE/BatteryLoggerWidget-x86_64"
+xcrun swiftc -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx14.0 -framework SwiftUI -framework WidgetKit -framework Charts -framework IOKit "Sources/Widget/BatteryLoggerWidget.swift" -o "$BUILD_CACHE/BatteryLoggerWidget-arm64"
 lipo -create "$BUILD_CACHE/BatteryLoggerWidget-x86_64" "$BUILD_CACHE/BatteryLoggerWidget-arm64" -output "$BUILD_CACHE/BatteryLoggerWidget"
 
 echo "Assembling Battery Logger.app bundle..."

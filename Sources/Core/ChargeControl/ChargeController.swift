@@ -92,6 +92,26 @@ public enum ChargeSafetyPolicy {
         }
     }
 
+    /// 睡眠期間假設的最快充電速度（%/分鐘，取快充上緣以避免低估）
+    public static let sleepAssumedChargeRatePerMinute = 1.5
+    public static let sleepMinCheckInterval: TimeInterval = 3 * 60
+    public static let sleepMaxCheckInterval: TimeInterval = 60 * 60
+
+    /// 軟體閉迴路在睡眠中不會執行；若入睡時仍在充電且低於上限，回傳應排程喚醒檢查的延遲秒數
+    /// 以最快充電速度估算抵達上限所需時間，喚醒後再次評估並重新排程，逐步逼近上限
+    public static func sleepWakeCheckDelay(
+        currentPercent: Int?,
+        chargeLimit: Int,
+        onAC: Bool,
+        chargingInhibited: Bool,
+        closedLoopEnabled: Bool
+    ) -> TimeInterval? {
+        guard closedLoopEnabled, onAC, !chargingInhibited, chargeLimit < 100,
+              let pct = currentPercent, pct < chargeLimit else { return nil }
+        let minutes = Double(chargeLimit - pct) / sleepAssumedChargeRatePerMinute
+        return min(sleepMaxCheckInterval, max(sleepMinCheckInterval, minutes * 60))
+    }
+
     /// 租約是否有效；到期時間異常遙遠（如系統時鐘回撥或狀態檔損毀）視為無效
     public static func isHoldActive(expiresAt: Date?, now: Date, maxLease: TimeInterval = defaultHoldLease) -> Bool {
         guard let expiresAt else { return false }
