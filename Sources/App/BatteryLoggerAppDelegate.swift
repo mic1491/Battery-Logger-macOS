@@ -43,6 +43,11 @@ final class BatteryLoggerAppDelegate: NSObject, NSApplicationDelegate, NSWindowD
         UpdateChecker.shared.checkForUpdates(silent: true)
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // 主動放電僅在 App 監控下進行；結束時立即接回電源（高溫暫停鎖則由 Helper 租約自然到期）
+        HelperClient.shared.releaseDischargeBeforeTermination()
+    }
+
     @objc func updateDockStatus() {
         // Find visible document windows (not status panels / menu bar popovers)
         let hasVisibleNormalWindow = NSApp.windows.contains { win in

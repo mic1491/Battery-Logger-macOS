@@ -172,6 +172,76 @@ struct BatteryCoreTests {
         #expect(!controller.evaluateClosedLoop(currentPercent: 100, targetLimit: 100, currentlyInhibited: true))
     }
 
+    @Test("Charge Hold Lease Is Not Overridden by Closed Loop")
+    func testChargeHoldLeaseOverridesClosedLoop() {
+        // 高溫暫停租約有效時，無論電量遠低於上限或上限為 100%，閉迴路都不得恢復充電
+        for (pct, limit) in [(40, 85), (79, 80), (50, 100), (99, 100)] {
+            for closedLoop in [true, false] {
+                let decision = ChargeSafetyPolicy.evaluate(
+                    currentPercent: pct, chargeLimit: limit, closedLoopEnabled: closedLoop,
+                    currentlyInhibited: false, holdActive: true, adapterDisabled: false
+                )
+                #expect(decision.inhibitCharging, "pct=\(pct) limit=\(limit) closedLoop=\(closedLoop)")
+            }
+        }
+
+        // 租約解除後回到一般閉迴路判斷；BCLM 機型（非閉迴路）則解除抑制
+        #expect(!ChargeSafetyPolicy.evaluate(
+            currentPercent: 40, chargeLimit: 85, closedLoopEnabled: true,
+            currentlyInhibited: true, holdActive: false, adapterDisabled: false
+        ).inhibitCharging)
+        #expect(ChargeSafetyPolicy.evaluate(
+            currentPercent: 90, chargeLimit: 85, closedLoopEnabled: true,
+            currentlyInhibited: false, holdActive: false, adapterDisabled: false
+        ).inhibitCharging)
+        #expect(!ChargeSafetyPolicy.evaluate(
+            currentPercent: 90, chargeLimit: 85, closedLoopEnabled: false,
+            currentlyInhibited: true, holdActive: false, adapterDisabled: false
+        ).inhibitCharging)
+    }
+
+    @Test("Charge Hold Lease Expiry")
+    func testChargeHoldLeaseExpiry() {
+        let now = Date()
+        let lease = ChargeSafetyPolicy.defaultHoldLease
+        #expect(ChargeSafetyPolicy.holdRenewInterval < lease)
+        #expect(!ChargeSafetyPolicy.isHoldActive(expiresAt: nil, now: now))
+        #expect(ChargeSafetyPolicy.isHoldActive(expiresAt: now.addingTimeInterval(lease), now: now))
+        #expect(ChargeSafetyPolicy.isHoldActive(expiresAt: now.addingTimeInterval(1), now: now))
+        // 已到期 → App 異常結束後自動復充
+        #expect(!ChargeSafetyPolicy.isHoldActive(expiresAt: now, now: now))
+        #expect(!ChargeSafetyPolicy.isHoldActive(expiresAt: now.addingTimeInterval(-5), now: now))
+        // 到期時間異常遙遠（時鐘回撥 / 狀態檔損毀）→ 視為無效，避免永久停充
+        #expect(!ChargeSafetyPolicy.isHoldActive(expiresAt: now.addingTimeInterval(lease * 10), now: now))
+    }
+
+    @Test("Discharge Safety Valve Releases Adapter Without App")
+    func testDischargeSafetyValve() {
+        func decide(_ pct: Int?, limit: Int = 80, closedLoop: Bool = true) -> ChargeSafetyPolicy.Decision {
+            ChargeSafetyPolicy.evaluate(
+                currentPercent: pct, chargeLimit: limit, closedLoopEnabled: closedLoop,
+                currentlyInhibited: true, holdActive: false, adapterDisabled: true
+            )
+        }
+        // 高於上限 → 持續放電，且放電期間維持既有抑制狀態
+        #expect(decide(95) == .init(inhibitCharging: true, adapterDisabled: true))
+        #expect(decide(81).adapterDisabled)
+        // 降至上限 → 自動接回電源（Intel BCLM 機型同樣適用）
+        #expect(!decide(80).adapterDisabled)
+        #expect(!decide(80, closedLoop: false).adapterDisabled)
+        #expect(!decide(30).adapterDisabled)
+        // 電量讀取失敗 → 失效安全：接回電源並恢復充電
+        #expect(decide(nil) == .init(inhibitCharging: false, adapterDisabled: false))
+        // 上限異常（狀態檔損毀）時仍守住 20% 絕對下限
+        #expect(decide(21, limit: 0).adapterDisabled)
+        #expect(!decide(20, limit: 0).adapterDisabled)
+        // 未放電時絕不主動停用電源轉接器
+        #expect(!ChargeSafetyPolicy.evaluate(
+            currentPercent: 100, chargeLimit: 80, closedLoopEnabled: true,
+            currentlyInhibited: false, holdActive: false, adapterDisabled: false
+        ).adapterDisabled)
+    }
+
     @Test("Sleep Guardian Report Generation and Advice")
     func testSleepGuardianReportGeneration() {
         let wake = Date()

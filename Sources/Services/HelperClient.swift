@@ -223,7 +223,7 @@ public final class HelperClient: ObservableObject {
 
     public func setChargingInhibited(_ inhibit: Bool) async -> (success: Bool, error: String?) {
         let conn = ensureConnection()
-        return await withCheckedContinuation { continuation in
+        let result: (success: Bool, error: String?) = await withCheckedContinuation { continuation in
             let lock = NSLock()
             var resumed = false
             let proxy = conn.remoteObjectProxyWithErrorHandler { err in
@@ -252,6 +252,36 @@ public final class HelperClient: ObservableObject {
                 continuation.resume(returning: (ok, errStr))
             }
         }
+        if result.success {
+            chargingHoldAssertedAt = inhibit ? Date() : nil
+        }
+        return result
+    }
+
+    private var chargingHoldAssertedAt: Date?
+
+    /// 暫停充電鎖在 Helper 端為租約制，暫停期間定期續約；App 異常結束時租約到期即自動復充
+    public func renewChargingHoldIfNeeded() async {
+        guard let assertedAt = chargingHoldAssertedAt,
+              Date().timeIntervalSince(assertedAt) >= ChargeSafetyPolicy.holdRenewInterval else { return }
+        chargingHoldAssertedAt = Date()
+        _ = await setChargingInhibited(true)
+    }
+
+    /// App 結束前同步解除主動放電，避免 Helper 持續停用電源轉接器（最多等待 1.5 秒）
+    public func releaseDischargeBeforeTermination() {
+        refreshStatus()
+        guard isDaemonEnabled else { return }
+        let conn = ensureConnection()
+        let done = DispatchSemaphore(value: 0)
+        let proxy = conn.remoteObjectProxyWithErrorHandler { _ in
+            done.signal()
+        } as? BatteryHelperProtocol
+        guard let proxy else { return }
+        proxy.setAdapterDisabled(false) { _, _ in
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1.5)
     }
 
     public func setAdapterDisabled(_ disabled: Bool) async -> (success: Bool, error: String?) {

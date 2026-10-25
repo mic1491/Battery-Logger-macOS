@@ -97,57 +97,68 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
         return nil
     }
 
-    /// 在 stateQueue 中執行閉迴路充電控制（用於無 BCLM 之 Apple Silicon 機型）
+    /// 在 stateQueue 中執行充電安全評估：
+    /// - Apple Silicon（無 BCLM）：閉迴路限充，且不得覆蓋有效的暫停充電租約
+    /// - 所有機型：暫停租約到期自動復充；主動放電降至上限 / 安全下限自動接回電源
     @discardableResult
     private func enforceClosedLoopOnStateQueue(explicitLimit: Int? = nil) -> (success: Bool, error: String?) {
-        if explicitLimit == nil {
-            var bclmVal: Int32 = 0
-            if BatteryLoggerReadChargeLimit(&bclmVal) == 1 {
-                return (true, nil)
+        var st = loadState()
+        var changed = false
+        if let explicitLimit, st.chargeLimit != explicitLimit {
+            st.chargeLimit = explicitLimit
+            changed = true
+        }
+
+        var bclmVal: Int32 = 0
+        let closedLoopEnabled = explicitLimit != nil || BatteryLoggerReadChargeLimit(&bclmVal) != 1
+
+        let now = Date()
+        let holdActive = ChargeSafetyPolicy.isHoldActive(expiresAt: st.inhibitHoldExpiresAt, now: now)
+        if !holdActive && st.inhibitHoldExpiresAt != nil {
+            st.inhibitHoldExpiresAt = nil
+            changed = true
+        }
+
+        let currentlyInhibited = st.chargingInhibited ?? false
+        let currentlyAdapterDisabled = st.adapterDisabled ?? false
+        let decision = ChargeSafetyPolicy.evaluate(
+            currentPercent: readCurrentBatteryPercent(),
+            chargeLimit: st.chargeLimit,
+            closedLoopEnabled: closedLoopEnabled,
+            currentlyInhibited: currentlyInhibited,
+            holdActive: holdActive,
+            adapterDisabled: currentlyAdapterDisabled
+        )
+
+        var errors: [String] = []
+        if decision.adapterDisabled != currentlyAdapterDisabled {
+            let code = BatteryLoggerSetAdapterDisabled(decision.adapterDisabled ? 1 : 0)
+            if code == 1 {
+                st.adapterDisabled = decision.adapterDisabled
+                changed = true
+            } else {
+                errors.append("解除 SMC 電源旁路失敗 (錯誤碼 \(code))")
             }
         }
-        var st = loadState()
-        let limit = explicitLimit ?? st.chargeLimit
-        st.chargeLimit = limit
 
-        // 若目標為 100%，解除充電抑制
-        if limit >= 100 {
-            let code = BatteryLoggerSetChargingInhibited(0)
-            st.chargingInhibited = false
-            st.updatedAt = Date()
-            saveState(st)
-            return code == 1
-                ? (true, nil)
-                : (false, "解除 SMC 充電抑制失敗 (錯誤碼 \(code))")
+        // 閉迴路模式每次重新寫入以防 SMC 於睡眠 / 重置後遺失狀態；BCLM 模式僅於變更時寫入
+        if closedLoopEnabled || decision.inhibitCharging != currentlyInhibited {
+            let code = BatteryLoggerSetChargingInhibited(decision.inhibitCharging ? 1 : 0)
+            if code == 1 {
+                if decision.inhibitCharging != currentlyInhibited || st.chargingInhibited == nil {
+                    st.chargingInhibited = decision.inhibitCharging
+                    changed = true
+                }
+            } else {
+                errors.append("寫入 SMC 充電控制暫存器失敗 (錯誤碼 \(code))")
+            }
         }
 
-        // 若正處於主動放電 (adapterDisabled == true)，優先維持主動放電
-        if st.adapterDisabled == true {
+        if changed {
+            st.updatedAt = now
             saveState(st)
-            return (true, nil)
         }
-
-        let currentPct = readCurrentBatteryPercent() ?? 0
-        let currentlyInhibited = st.chargingInhibited ?? false
-        let shouldInhibit: Bool
-        if currentPct >= limit {
-            shouldInhibit = true
-        } else if currentPct <= limit - 3 {
-            shouldInhibit = false
-        } else {
-            shouldInhibit = currentlyInhibited
-        }
-
-        let code = BatteryLoggerSetChargingInhibited(shouldInhibit ? 1 : 0)
-        if code == 1 {
-            st.chargingInhibited = shouldInhibit
-            st.updatedAt = Date()
-            saveState(st)
-            return (true, nil)
-        } else {
-            saveState(st)
-            return (false, "寫入 Apple Silicon SMC 充電控制暫存器失敗 (錯誤碼 \(code))")
-        }
+        return errors.isEmpty ? (true, nil) : (false, errors.joined(separator: "；"))
     }
 
     // MARK: - Persisted State Management (/Library/Application Support/BatteryLogger/helper-state.json)
@@ -193,12 +204,11 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
                     _ = enforceClosedLoopOnStateQueue(explicitLimit: state.chargeLimit)
                 }
             }
-            if let inhibit = state.chargingInhibited {
-                _ = BatteryLoggerSetChargingInhibited(inhibit ? 1 : 0)
-            }
             if let tcp = state.tcpKeepAliveOnBattery {
                 _ = runPMSet(arguments: ["-b", "tcpkeepalive", tcp ? "1" : "0"])
             }
+            // 依租約、上限與放電安全閥重新決定充電抑制（取代直接回寫上次狀態）
+            _ = enforceClosedLoopOnStateQueue()
         }
     }
 
@@ -243,17 +253,15 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
         }
         let code = BatteryLoggerWriteChargeLimit(Int32(percent))
         if code == 1 {
-            stateQueue.sync {
+            let result = stateQueue.sync { () -> (success: Bool, error: String?) in
                 var st = loadState()
                 st.chargeLimit = percent
-                if percent == 100 {
-                    st.chargingInhibited = false
-                    _ = BatteryLoggerSetChargingInhibited(0)
-                }
                 st.updatedAt = Date()
                 saveState(st)
+                // BCLM 機型：充電抑制只受暫停租約控制，不因上限變更而解除有效租約
+                return enforceClosedLoopOnStateQueue()
             }
-            reply(true, nil)
+            reply(result.success, result.error)
         } else {
             // Apple Silicon (無 BCLM)：改由 CHTE / CH0B / CH0C 閉迴路控制
             let result = stateQueue.sync {
@@ -263,19 +271,16 @@ final class BatteryHelperService: NSObject, NSXPCListenerDelegate, BatteryHelper
         }
     }
 
+    /// 暫停充電鎖（租約制）：inhibit = true 建立 / 續約，false 解除後交由閉迴路重新評估
     func setChargingInhibited(_ inhibit: Bool, reply: @escaping (Bool, String?) -> Void) {
-        let code = BatteryLoggerSetChargingInhibited(inhibit ? 1 : 0)
-        if code == 1 {
-            stateQueue.sync {
-                var st = loadState()
-                st.chargingInhibited = inhibit
-                st.updatedAt = Date()
-                saveState(st)
-            }
-            reply(true, nil)
-        } else {
-            reply(false, "設定 SMC 禁止充電暫存器失敗 (錯誤碼 \(code))")
+        let result = stateQueue.sync { () -> (success: Bool, error: String?) in
+            var st = loadState()
+            st.inhibitHoldExpiresAt = inhibit ? Date().addingTimeInterval(ChargeSafetyPolicy.defaultHoldLease) : nil
+            st.updatedAt = Date()
+            saveState(st)
+            return enforceClosedLoopOnStateQueue()
         }
+        reply(result.success, result.error)
     }
 
     func setAdapterDisabled(_ disabled: Bool, reply: @escaping (Bool, String?) -> Void) {

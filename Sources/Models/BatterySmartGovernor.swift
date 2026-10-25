@@ -46,6 +46,8 @@ extension BatteryModel {
             smartStatusTip = String(format: "✅ 電池已降溫至 %.1f°C，自動恢復 %d%% 溫和充電。", temp, userTargetLimit)
             Task { _ = await HelperClient.shared.setChargingInhibited(false) }
             writeSMCHardwareLimit(userTargetLimit)
+        } else if thermalThrottleActive {
+            Task { await HelperClient.shared.renewChargingHoldIfNeeded() }
         }
 
         // 3. Sailing Mode

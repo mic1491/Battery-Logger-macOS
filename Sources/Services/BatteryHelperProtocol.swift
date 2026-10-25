@@ -13,6 +13,8 @@ public struct HelperPersistedState: Codable, Sendable {
     public var chargingInhibited: Bool?
     public var adapterDisabled: Bool?
     public var tcpKeepAliveOnBattery: Bool?
+    /// 暫停充電鎖（如高溫保護）租約到期時間；nil 表示無暫停鎖
+    public var inhibitHoldExpiresAt: Date?
     public var updatedAt: Date
 
     public init(
@@ -20,12 +22,14 @@ public struct HelperPersistedState: Codable, Sendable {
         chargingInhibited: Bool? = nil,
         adapterDisabled: Bool? = nil,
         tcpKeepAliveOnBattery: Bool? = nil,
+        inhibitHoldExpiresAt: Date? = nil,
         updatedAt: Date = Date()
     ) {
         self.chargeLimit = chargeLimit
         self.chargingInhibited = chargingInhibited
         self.adapterDisabled = adapterDisabled
         self.tcpKeepAliveOnBattery = tcpKeepAliveOnBattery
+        self.inhibitHoldExpiresAt = inhibitHoldExpiresAt
         self.updatedAt = updatedAt
     }
 }

@@ -53,6 +53,7 @@ HELPER_SOURCES=(
   "Sources/Services/BatteryHelperProtocol.swift"
   "Sources/Services/SMCBridge.swift"
   "Sources/Core/Models/AppVersion.swift"
+  "Sources/Core/ChargeControl/ChargeController.swift"
 )
 xcrun swiftc "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/x86_64" -target x86_64-apple-macosx13.0 -framework Foundation -framework IOKit "${HELPER_SOURCES[@]}" "$BUILD_CACHE/x86_64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLoggerHelper-x86_64"
 xcrun swiftc "${SWIFT_OPT[@]}" -module-cache-path "$BUILD_CACHE/arm64" -target arm64-apple-macosx13.0 -framework Foundation -framework IOKit "${HELPER_SOURCES[@]}" "$BUILD_CACHE/arm64/SMCTemperature.o" -o "$BUILD_CACHE/BatteryLoggerHelper-arm64"

@@ -62,6 +62,50 @@ public struct AppleSiliconController: ChargeControlling {
 
     /// 閉環控制評估：電量 ≥ 上限時禁止充電；電量 ≤ 上限 - 遲滯值時恢復充電
     public func evaluateClosedLoop(currentPercent: Int, targetLimit: Int, currentlyInhibited: Bool) -> Bool {
+        ChargeSafetyPolicy.closedLoopInhibit(
+            currentPercent: currentPercent,
+            targetLimit: targetLimit,
+            currentlyInhibited: currentlyInhibited,
+            hysteresisPercent: hysteresisPercent
+        )
+    }
+}
+
+/// 特權 Helper 每次閉迴路評估的安全決策（純函式，供 Helper 與單元測試共用）
+/// - 暫停充電鎖（如高溫保護）以租約形式存在，App 未續約時自動到期，閉迴路不得覆蓋有效租約
+/// - 主動放電（停用電源轉接器）在電量降至上限或安全下限時一律自動解除，不依賴 App 存活
+public enum ChargeSafetyPolicy {
+    /// 暫停充電鎖租約長度：App 異常結束後最多此時間即自動恢復充電
+    public static let defaultHoldLease: TimeInterval = 30 * 60
+    /// App 續約間隔（需小於租約長度）
+    public static let holdRenewInterval: TimeInterval = 10 * 60
+    /// 主動放電絕對安全下限
+    public static let dischargeFloorPercent = 20
+
+    public struct Decision: Equatable, Sendable {
+        public var inhibitCharging: Bool
+        public var adapterDisabled: Bool
+
+        public init(inhibitCharging: Bool, adapterDisabled: Bool) {
+            self.inhibitCharging = inhibitCharging
+            self.adapterDisabled = adapterDisabled
+        }
+    }
+
+    /// 租約是否有效；到期時間異常遙遠（如系統時鐘回撥或狀態檔損毀）視為無效
+    public static func isHoldActive(expiresAt: Date?, now: Date, maxLease: TimeInterval = defaultHoldLease) -> Bool {
+        guard let expiresAt else { return false }
+        let remaining = expiresAt.timeIntervalSince(now)
+        return remaining > 0 && remaining <= maxLease + 60
+    }
+
+    /// 閉環遲滯判斷：電量 ≥ 上限時禁止充電；電量 ≤ 上限 - 遲滯值時恢復充電
+    public static func closedLoopInhibit(
+        currentPercent: Int,
+        targetLimit: Int,
+        currentlyInhibited: Bool,
+        hysteresisPercent: Int = 3
+    ) -> Bool {
         if targetLimit >= 100 {
             return false
         }
@@ -72,5 +116,46 @@ public struct AppleSiliconController: ChargeControlling {
             return false
         }
         return currentlyInhibited
+    }
+
+    /// - Parameters:
+    ///   - currentPercent: 目前電量；讀取失敗為 nil（一律採失效安全：解除放電、恢復充電）
+    ///   - chargeLimit: 使用者充電上限
+    ///   - closedLoopEnabled: 是否由軟體閉迴路限充（Intel BCLM 機型由硬體限充，為 false）
+    ///   - currentlyInhibited: 目前 SMC 充電抑制狀態
+    ///   - holdActive: 暫停充電租約是否有效
+    ///   - adapterDisabled: 目前是否處於主動放電
+    public static func evaluate(
+        currentPercent: Int?,
+        chargeLimit: Int,
+        closedLoopEnabled: Bool,
+        currentlyInhibited: Bool,
+        holdActive: Bool,
+        adapterDisabled: Bool,
+        hysteresisPercent: Int = 3
+    ) -> Decision {
+        var keepDischarging = false
+        if adapterDisabled, let pct = currentPercent {
+            keepDischarging = pct > max(min(chargeLimit, 100), dischargeFloorPercent)
+        }
+
+        let inhibit: Bool
+        if holdActive {
+            inhibit = true
+        } else if !closedLoopEnabled {
+            inhibit = false
+        } else if keepDischarging {
+            inhibit = currentlyInhibited
+        } else if let pct = currentPercent {
+            inhibit = closedLoopInhibit(
+                currentPercent: pct,
+                targetLimit: chargeLimit,
+                currentlyInhibited: currentlyInhibited,
+                hysteresisPercent: hysteresisPercent
+            )
+        } else {
+            inhibit = false
+        }
+        return Decision(inhibitCharging: inhibit, adapterDisabled: keepDischarging)
     }
 }
