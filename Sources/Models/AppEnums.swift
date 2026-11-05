@@ -83,6 +83,38 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .diagnostics: return tr("TAB_DIAGNOSTICS")
         }
     }
+
+    var shortTitle: String {
+        switch self {
+        case .overview: return "能源概覽"
+        case .intelligence: return "智能守護"
+        case .diagnostics: return "深度分析"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .overview: return "gauge.medium"
+        case .intelligence: return "brain.head.profile"
+        case .diagnostics: return "waveform.path.ecg"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .overview: return "即時數值與硬體規格"
+        case .intelligence: return "AI 問診與睡眠守護"
+        case .diagnostics: return "壓差健康與長期趨勢"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .overview: return .blue
+        case .intelligence: return .purple
+        case .diagnostics: return .teal
+        }
+    }
 }
 
 
@@ -103,6 +135,26 @@ enum PreferencesTab: String, CaseIterable, Identifiable {
         case .intelligence: return "shield.checkered"
         case .diagnostics: return "book.pages"
         case .labs: return "flask.fill"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "開機啟動與高溫防護"
+        case .notifications: return "系統通知與充電警報"
+        case .intelligence: return "偷電偵探與深睡保護"
+        case .diagnostics: return "歷史數據與循環原理"
+        case .labs: return "桌面精靈與擴充實驗"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general: return .blue
+        case .notifications: return .red
+        case .intelligence: return .purple
+        case .diagnostics: return .green
+        case .labs: return .orange
         }
     }
 }

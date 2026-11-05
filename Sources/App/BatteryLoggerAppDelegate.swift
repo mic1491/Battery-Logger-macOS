@@ -90,7 +90,7 @@ final class BatteryLoggerAppDelegate: NSObject, NSApplicationDelegate, NSWindowD
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 740, height: 620),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

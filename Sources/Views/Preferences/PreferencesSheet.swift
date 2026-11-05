@@ -8,60 +8,160 @@ struct PreferencesSheet: View {
     @State private var selectedTab: PreferencesTab = .general
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header Bar
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "gearshape.fill")
-                        .foregroundStyle(Color.accentColor)
-                    Text("偏好設定")
-                        .font(.headline)
-                }
-                Spacer()
-                Button("完成") {
-                    if isStandaloneWindow {
-                        BatteryLoggerAppDelegate.preferencesWindow?.close()
-                    } else {
-                        dismiss()
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+        HStack(spacing: 0) {
+            preferencesSidebar
+                .frame(width: 195)
+                .background(VisualEffectBackground(material: .sidebar, blendingMode: .behindWindow))
 
-            // Segmented Tab Picker
-            Picker("偏好設定分頁", selection: $selectedTab) {
-                ForEach(PreferencesTab.allCases) { tab in
-                    Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+            Divider()
+
+            VStack(spacing: 0) {
+                // Header Bar
+                HStack(alignment: .center) {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(selectedTab.color.opacity(0.18))
+                                .frame(width: 30, height: 30)
+                            Image(systemName: selectedTab.icon)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(selectedTab.color)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(selectedTab.rawValue)
+                                .font(.title3.bold())
+                            Text(selectedTab.subtitle)
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+
+                    Spacer()
+
+                    Button("完成") {
+                        if isStandaloneWindow {
+                            BatteryLoggerAppDelegate.preferencesWindow?.close()
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch selectedTab {
+                        case .general:
+                            generalTab
+                        case .notifications:
+                            notificationsTab
+                        case .intelligence:
+                            intelligenceTab
+                        case .diagnostics:
+                            diagnosticsTab
+                        case .labs:
+                            labsTab
+                        }
+                    }
+                    .padding(22)
                 }
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 18)
+        }
+        .frame(minWidth: 720, idealWidth: 780, minHeight: 560, idealHeight: 620)
+    }
+
+    @ViewBuilder
+    private var preferencesSidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.16))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "gearshape.2.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.accentColor)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("偏好設定")
+                        .font(.system(size: 13, weight: .bold))
+                    Text("系統與功能微調")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 16)
             .padding(.bottom, 12)
 
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch selectedTab {
-                    case .general:
-                        generalTab
-                    case .notifications:
-                        notificationsTab
-                    case .intelligence:
-                        intelligenceTab
-                    case .diagnostics:
-                        diagnosticsTab
-                    case .labs:
-                        labsTab
+                VStack(spacing: 4) {
+                    ForEach(PreferencesTab.allCases) { tab in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                selectedTab = tab
+                            }
+                        } label: {
+                            HStack(spacing: 9) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(selectedTab == tab ? tab.color : tab.color.opacity(0.15))
+                                        .frame(width: 25, height: 25)
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(selectedTab == tab ? Color.white : tab.color)
+                                }
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(tab.rawValue)
+                                        .font(.system(size: 12.5, weight: selectedTab == tab ? .bold : .medium))
+                                        .foregroundStyle(selectedTab == tab ? Color.primary : Color.primary.opacity(0.85))
+                                    Text(tab.subtitle)
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(selectedTab == tab ? Color.secondary : Color.secondary.opacity(0.7))
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(selectedTab == tab ? Color.accentColor.opacity(0.14) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 6)
                     }
                 }
-                .padding(18)
+                .padding(.vertical, 8)
             }
+
+            Divider()
+
+            HStack {
+                Text(AppVersion.display)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Color.secondary.opacity(0.7))
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
-        .frame(minWidth: 580, idealWidth: 620, minHeight: 520, idealHeight: 580)
     }
 
     // MARK: - 1. General & Thermal Protection

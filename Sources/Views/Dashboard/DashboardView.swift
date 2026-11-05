@@ -6,43 +6,42 @@ struct DashboardView: View {
     @ObservedObject private var langManager = LocalizationManager.shared
     @Environment(\.openWindow) private var openWindow
     @State var selectedTab: DashboardTab = .overview
-    @State private var showingBatteryDetails = false
-    @State private var showingKnowledge = false
+    @State var showingBatteryDetails = false
+    @State var showingKnowledge = false
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
-        VStack(spacing: 0) {
-            dashboardHeaderView
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
-
-            Picker("分頁選擇", selection: $selectedTab) {
-                ForEach(DashboardTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 10)
+        HStack(spacing: 0) {
+            sidebarView
+                .frame(width: 220)
+                .background(VisualEffectBackground(material: .sidebar, blendingMode: .behindWindow))
 
             Divider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch selectedTab {
-                    case .overview:
-                        overviewTab
-                    case .intelligence:
-                        intelligenceTab
-                    case .diagnostics:
-                        diagnosticsTab
-                    }
+            VStack(spacing: 0) {
+                detailHeaderView
+                    .padding(.horizontal, 22)
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
 
-                    Spacer(minLength: 0)
-                    footerView
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch selectedTab {
+                        case .overview:
+                            overviewTab
+                        case .intelligence:
+                            intelligenceTab
+                        case .diagnostics:
+                            diagnosticsTab
+                        }
+
+                        Spacer(minLength: 0)
+                        footerView
+                    }
+                    .padding(22)
                 }
-                .padding(20)
             }
         }
         .alert("發生問題", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -64,92 +63,6 @@ struct DashboardView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Header & Footer
-
-    @ViewBuilder
-    private var dashboardHeaderView: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(tr("APP_TITLE")).font(.title2.bold())
-                    Text(AppVersion.tag)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.blue)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.blue.opacity(0.12), in: Capsule())
-
-                    if UpdateChecker.shared.hasUpdate, let newVer = UpdateChecker.shared.latestVersion {
-                        Button {
-                            if let url = UpdateChecker.shared.releaseURL {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.up.circle.fill")
-                                Text("有新版 \(newVer)")
-                            }
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Color.orange)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.16), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help("發現新版本，點擊前往 GitHub 下載更新")
-                    }
-                }
-                HStack(spacing: 6) {
-                    Text("即時電化學監測 ＋ 智慧保養").font(.caption).foregroundStyle(Color.secondary)
-                    Text("•").foregroundStyle(Color.secondary.opacity(0.4))
-                    Text("開發者：Matt").font(.caption.bold()).foregroundStyle(Color.primary)
-                }
-            }
-            Spacer()
-            Button {
-                BatteryLoggerAppDelegate.showPreferencesWindow(model: model)
-            } label: {
-                Label("設定", systemImage: "gearshape")
-            }
-            .controlSize(.small)
-
-            Button {
-                model.exportDiagnosticReport()
-            } label: {
-                Label("匯出", systemImage: "square.and.arrow.up")
-            }
-            .controlSize(.small)
-
-            Button {
-                BatteryLoggerAppDelegate.toggleBuddyWindow(model: model)
-            } label: {
-                Label("✦ 精靈", systemImage: "sparkles")
-            }
-            .controlSize(.small)
-
-            Button {
-                showingKnowledge = true
-            } label: {
-                Label("指南", systemImage: "book.closed")
-            }
-            .controlSize(.small)
-
-            Button {
-                model.refresh()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .controlSize(.small)
-            .help("立即重新讀取所有硬體與電池數值")
-        }
-    }
-
-    @ViewBuilder
-    private var footerView: some View {
-        Text("更新時間：\(model.snapshot.updated.formatted(date: .omitted, time: .standard)) · 資料位於 Library/Application Support/BatteryLogger")
-            .font(.caption2).foregroundStyle(Color.secondary.opacity(0.7))
     }
 
     // MARK: - Tab 1: ⚡️ 能源概覽

@@ -19,12 +19,12 @@ struct BatteryLoggerApp: App {
         Window("電池耗電記錄器", id: "main") {
             DashboardView()
                 .environmentObject(model)
-                .frame(minWidth: 640, minHeight: 560)
+                .frame(minWidth: 780, minHeight: 600)
                 .onOpenURL { url in
                     model.handleURL(url)
                 }
         }
-        .defaultSize(width: 760, height: 680)
+        .defaultSize(width: 860, height: 700)
 
         MenuBarExtra {
             MenuBarPanel()
